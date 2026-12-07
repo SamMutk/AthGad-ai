@@ -5,6 +5,7 @@ import logging
 from datetime import datetime, timedelta
 
 from sqlalchemy import text
+from core.county_registry import COVERED_COUNTIES
 
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -20,8 +21,8 @@ from services.space_weather_ingestion import SpaceWeatherIngestionService
 def _store_health_payload(processor: AthGadDataProcessor, payload_json: str) -> int:
     """
     Persists a health surveillance payload after removing any rows for the
-    affected counties inside the payload's time span, so repeated refreshes do
-    not double-count reported cases in the daily aggregates.
+    affected counties inside the payload's time span. NPHL Ebola records are
+    cumulative snapshots, so older covered-county Ebola rows are replaced.
     """
     try:
         records = json.loads(payload_json)
@@ -32,6 +33,11 @@ def _store_health_payload(processor: AthGadDataProcessor, payload_json: str) -> 
         return 0
 
     counties = {r.get("county") for r in records if r.get("county")}
+    nphl_snapshot = any(
+        record.get("source") == "nphl"
+        and record.get("disease_type") == "Ebola"
+        for record in records
+    )
 
     # Determine the full time span covered by the payload (the synthetic
     # provider now generates a 30-day window).
@@ -49,19 +55,32 @@ def _store_health_payload(processor: AthGadDataProcessor, payload_json: str) -> 
         span_end = span_start + timedelta(days=1)
 
     try:
-        placeholders = ",".join(f":c{i}" for i in range(len(counties)))
-        params = {f"c{i}": c for i, c in enumerate(counties)}
+        affected_counties = sorted(COVERED_COUNTIES if nphl_snapshot else counties)
+        placeholders = ",".join(f":c{i}" for i in range(len(affected_counties)))
+        params = {f"c{i}": c for i, c in enumerate(affected_counties)}
         with get_db_engine().begin() as conn:
-            conn.execute(
-                text(
-                    "DELETE FROM health_records "
-                    "WHERE timestamp >= :span_start AND timestamp < :span_end "
-                    f"AND county IN ({placeholders})"
-                ),
-                {"span_start": span_start, "span_end": span_end, **params},
-            )
+            if nphl_snapshot:
+                conn.execute(
+                    text(
+                        "DELETE FROM health_records "
+                        "WHERE disease_type = 'Ebola' "
+                        f"AND county IN ({placeholders})"
+                    ),
+                    params,
+                )
+            else:
+                conn.execute(
+                    text(
+                        "DELETE FROM health_records "
+                        "WHERE timestamp >= :span_start AND timestamp < :span_end "
+                        f"AND county IN ({placeholders})"
+                    ),
+                    {"span_start": span_start, "span_end": span_end, **params},
+                )
     except Exception as e:
         logger.warning("Ingestion runner: health dedup skipped: %s", e)
+        if nphl_snapshot:
+            return 0
 
     processor.process_and_store_health(payload_json)
     return len(records)

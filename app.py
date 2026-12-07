@@ -75,6 +75,8 @@ class Config:
     
     # Security
     SECRET_KEY = get_secret_key()
+    ADMIN_EMAIL = os.environ.get("ADMIN_EMAIL", "").strip().lower()
+    APP_BASE_URL = os.environ.get("APP_BASE_URL", "http://127.0.0.1:5000").rstrip("/")
     SESSION_COOKIE_HTTPONLY = True
     SESSION_COOKIE_SAMESITE = os.environ.get("SESSION_COOKIE_SAMESITE", "Strict")
     SESSION_COOKIE_SECURE = os.environ.get("SESSION_COOKIE_SECURE", "false").lower() == "true"
@@ -216,6 +218,7 @@ alert_service = AthGadAlertService()
 
 # --- Unsubscribe Token Serializer ---
 unsubscribe_serializer = URLSafeTimedSerializer(Config.SECRET_KEY)
+admin_email_verification_serializer = URLSafeTimedSerializer(Config.SECRET_KEY)
 
 
 # =====================================================================
@@ -350,6 +353,14 @@ def _verify_unsub_token(token: str) -> tuple:
     except Exception as e:
         logger.error("Unsubscribe token verification error: %s", e)
         return False, "An error occurred. Please try again."
+
+
+def _send_admin_email_verification(email: str) -> bool:
+    token = admin_email_verification_serializer.dumps(
+        email, salt="admin-email-verification")
+    verification_url = (
+        f"{Config.APP_BASE_URL}/verify-admin-email/{token}")
+    return alert_service.send_admin_verification_email(email, verification_url)
 
 
 def _mpesa_callback_ip_allowed(remote_addr: str) -> bool:
@@ -543,6 +554,89 @@ def admin_required(view_func):
 # ROUTES: PUBLIC
 # =====================================================================
 
+SITE_REVIEW_SORTS = {
+    "newest": ("updated_at DESC, review_id DESC", "Newest"),
+    "oldest": ("updated_at ASC, review_id ASC", "Oldest"),
+    "highest": ("rating DESC, updated_at DESC, review_id DESC", "Highest rated"),
+    "lowest": ("rating ASC, updated_at DESC, review_id DESC", "Lowest rated"),
+}
+SITE_REVIEW_LIMIT = 5
+
+
+def _site_review_summary(connection):
+    rating_counts = {rating: 0 for rating in range(1, 6)}
+    for row in connection.execute(text("""
+        SELECT rating, COUNT(*) AS review_count
+        FROM site_reviews
+        GROUP BY rating
+    """)).fetchall():
+        rating_counts[row.rating] = row.review_count
+
+    aggregate = connection.execute(text("""
+        SELECT COUNT(*) AS total_reviews,
+               COALESCE(AVG(rating), 0) AS average_rating,
+               COUNT(admin_response) AS response_count
+        FROM site_reviews
+    """)).fetchone()
+    total = aggregate.total_reviews
+    return {
+        "total": total,
+        "average": round(float(aggregate.average_rating), 1),
+        "response_count": aggregate.response_count,
+        "response_rate": round(aggregate.response_count * 100 / total, 1) if total else 0,
+        "rating_counts": rating_counts,
+        "rating_percentages": {
+            rating: round(count * 100 / total, 1) if total else 0
+            for rating, count in rating_counts.items()
+        },
+    }
+
+
+def _site_review_summary_empty():
+    return {
+        "total": 0,
+        "average": 0,
+        "response_count": 0,
+        "response_rate": 0,
+        "rating_counts": {rating: 0 for rating in range(1, 6)},
+        "rating_percentages": {rating: 0 for rating in range(1, 6)},
+    }
+
+
+def _site_reviews(connection, sort="newest", limit=SITE_REVIEW_LIMIT, include_email=False):
+    order_by = SITE_REVIEW_SORTS.get(sort, SITE_REVIEW_SORTS["newest"])[0]
+    email_column = ", u.email" if include_email else ""
+    limit_clause = " LIMIT :limit" if limit is not None else ""
+    params = {"limit": limit} if limit is not None else {}
+    rows = connection.execute(text(f"""
+        SELECT r.review_id, r.rating, r.comment, r.created_at, r.updated_at,
+               r.admin_response, r.responded_by, r.responded_at,
+               u.full_name{email_column}
+        FROM site_reviews r
+        JOIN users u ON u.user_code = r.user_code
+        ORDER BY {order_by}{limit_clause}
+    """), params).fetchall()
+    reviews = []
+    for row in rows:
+        full_name = (row.full_name or "").strip()
+        review = {
+            "review_id": row.review_id,
+            "rating": row.rating,
+            "comment": row.comment,
+            "created_at": row.created_at,
+            "updated_at": row.updated_at,
+            "admin_response": row.admin_response,
+            "responded_by": row.responded_by,
+            "responded_at": row.responded_at,
+            "author": full_name.split()[0] if full_name else "Community member",
+            "full_name": full_name or "Community member",
+        }
+        if include_email:
+            review["email"] = row.email
+        reviews.append(review)
+    return reviews
+
+
 @app.route('/favicon.ico')
 def favicon():
     """Serve the AthGad AI favicon."""
@@ -559,7 +653,21 @@ def landing():
     """Serve the public landing page."""
     if 'user_email' in session:
         return redirect(url_for('dashboard'))
-    
+
+    review_sort = request.args.get("review_sort", "newest")
+    if review_sort not in SITE_REVIEW_SORTS:
+        review_sort = "newest"
+    review_error = False
+    try:
+        with get_db_engine().connect() as connection:
+            review_summary = _site_review_summary(connection)
+            reviews = _site_reviews(connection, sort=review_sort)
+    except Exception as e:
+        logger.error("Landing page reviews could not be loaded: %s", e)
+        review_summary = _site_review_summary_empty()
+        reviews = []
+        review_error = True
+
     summary = _build_status_board()
     return render_template(
         'landing.html',
@@ -567,6 +675,11 @@ def landing():
         avg_health=summary["avg_health"],
         high_risk_count=summary["high_risk_count"],
         last_sync=_eat_str(),
+        review_summary=review_summary,
+        reviews=reviews,
+        review_sort=review_sort,
+        review_sorts=SITE_REVIEW_SORTS,
+        review_error=review_error,
     )
 
 
@@ -685,6 +798,86 @@ def dashboard():
     return redirect(url_for('login_page'))
 
 
+@app.route('/reviews', methods=['GET', 'POST'])
+def site_reviews_page():
+    """Let signed-in users submit or update their site review."""
+    email = session.get("user_email")
+    if not email:
+        flash("Please sign in before leaving a review.", "warning")
+        return redirect(url_for("login_page"))
+
+    if request.method == "POST":
+        try:
+            rating = int(request.form.get("rating", ""))
+        except ValueError:
+            rating = 0
+        comment = request.form.get("comment", "").strip()
+        if rating not in range(1, 6):
+            flash("Choose a rating from one to five stars.", "error")
+            return redirect(url_for("site_reviews_page"))
+        if not comment or len(comment) > 2000:
+            flash("Comments must be between 1 and 2,000 characters.", "error")
+            return redirect(url_for("site_reviews_page"))
+
+        try:
+            with get_db_engine().begin() as connection:
+                user = connection.execute(text("""
+                    SELECT user_code FROM users WHERE email = :email
+                """), {"email": email}).fetchone()
+                if not user:
+                    flash("Your account could not be found. Please sign in again.", "error")
+                    return redirect(url_for("login_page"))
+                existing = connection.execute(text("""
+                    SELECT review_id FROM site_reviews WHERE user_code = :user_code
+                """), {"user_code": user.user_code}).fetchone()
+                connection.execute(text("""
+                    INSERT INTO site_reviews (user_code, rating, comment)
+                    VALUES (:user_code, :rating, :comment)
+                    ON CONFLICT (user_code) DO UPDATE SET
+                        rating = EXCLUDED.rating,
+                        comment = EXCLUDED.comment,
+                        updated_at = NOW(),
+                        admin_response = NULL,
+                        responded_by = NULL,
+                        responded_at = NULL
+                """), {
+                    "user_code": user.user_code,
+                    "rating": rating,
+                    "comment": comment,
+                })
+            flash("Your review was updated." if existing else "Thank you for reviewing AthGad AI!", "success")
+            return redirect(url_for("site_reviews_page"))
+        except Exception as e:
+            logger.error("Site review save failed for %s: %s", email, e)
+            flash("Your review could not be saved right now. Please try again.", "error")
+            return redirect(url_for("site_reviews_page"))
+
+    try:
+        with get_db_engine().connect() as connection:
+            review_summary = _site_review_summary(connection)
+            reviews = _site_reviews(connection)
+            user_review = connection.execute(text("""
+                SELECT r.rating, r.comment, r.updated_at
+                FROM site_reviews r
+                JOIN users u ON u.user_code = r.user_code
+                WHERE u.email = :email
+            """), {"email": email}).fetchone()
+    except Exception as e:
+        logger.error("Site reviews page could not be loaded for %s: %s", email, e)
+        review_summary = _site_review_summary_empty()
+        reviews = []
+        user_review = None
+        flash("Reviews are temporarily unavailable.", "error")
+
+    return render_template(
+        "reviews.html",
+        review_summary=review_summary,
+        reviews=reviews,
+        user_review=user_review,
+        admin_name=session.get("user_name", "Member"),
+    )
+
+
 @app.route('/register', methods=['GET'])
 def register_page():
     """Show registration form."""
@@ -744,6 +937,13 @@ def handle_registration():
                 "sms_opt": receive_sms,
                 "global_sub": receive_sms or receive_email
             })
+
+        if Config.ADMIN_EMAIL and email == Config.ADMIN_EMAIL:
+            if _send_admin_email_verification(email):
+                flash("Check your email to verify this address before administrator access is enabled.", "success")
+            else:
+                flash("The verification email could not be sent. Check SMTP settings and sign in to request another link.", "error")
+            return redirect(url_for('login_page'))
         
         session.clear()
         session['user_email'] = email
@@ -788,13 +988,26 @@ def handle_login():
     try:
         with engine.connect() as connection:
             user = connection.execute(text("""
-                SELECT full_name, email, password_hash, role
+                SELECT full_name, email, password_hash, role, admin_email_verified
                 FROM users
                 WHERE email = :email;
             """), {"email": email}).fetchone()
         
         if user and check_password_hash(user.password_hash, password_input):
             role = getattr(user, 'role', None) or 'citizen'
+            if Config.ADMIN_EMAIL and email == Config.ADMIN_EMAIL:
+                if not user.admin_email_verified:
+                    if _send_admin_email_verification(email):
+                        flash("Check your email to verify this address before administrator access is enabled.", "warning")
+                    else:
+                        flash("The verification email could not be sent. Please contact the administrator.", "error")
+                    return redirect(url_for('login_page'))
+                if role != 'admin':
+                    with engine.begin() as connection:
+                        connection.execute(text("""
+                            UPDATE users SET role = 'admin' WHERE email = :email
+                        """), {"email": email})
+                    role = 'admin'
             session.clear()
             session['user_email'] = user.email
             session['user_name'] = user.full_name
@@ -814,6 +1027,47 @@ def handle_login():
         audit("login", actor=email, outcome="error", details={"reason": str(e)})
         flash("Something went wrong on our side. Please try again.", "error")
         return redirect(url_for('login_page'))
+
+
+@app.route('/verify-admin-email/<token>', methods=['GET', 'POST'])
+def verify_admin_email(token):
+    """Confirm ownership of the configured admin email before granting its role."""
+    try:
+        email = admin_email_verification_serializer.loads(
+            token, salt="admin-email-verification", max_age=86400)
+    except SignatureExpired:
+        flash("This verification link has expired. Sign in to request a new one.", "error")
+        return redirect(url_for('login_page'))
+    except BadSignature:
+        flash("This verification link is invalid.", "error")
+        return redirect(url_for('login_page'))
+
+    if not Config.ADMIN_EMAIL or email != Config.ADMIN_EMAIL:
+        flash("This verification link is not valid for the configured administrator.", "error")
+        return redirect(url_for('login_page'))
+
+    if request.method == 'GET':
+        return render_template('verify_admin_email.html', token=token)
+
+    try:
+        engine = get_db_engine()
+        with engine.begin() as connection:
+            result = connection.execute(text("""
+                UPDATE users
+                SET admin_email_verified = TRUE, role = 'admin'
+                WHERE email = :email
+            """), {"email": email})
+        if result.rowcount != 1:
+            flash("No account was found for this administrator email. Register first, then request a new link.", "error")
+            return redirect(url_for('login_page'))
+    except Exception as e:
+        logger.error("Admin email verification database error (%s): %s", email, e)
+        flash("The email could not be verified right now. Please try again later.", "error")
+        return redirect(url_for('login_page'))
+
+    audit("admin_email_verified", actor=email, outcome="success")
+    flash("Email verified. You can now sign in to the Admin Workspace.", "success")
+    return redirect(url_for('login_page'))
 
 
 @app.route('/logout', methods=['GET'])
@@ -2088,6 +2342,67 @@ def admin_users():
         users=users,
         admin_name=session.get('user_name', 'Admin'),
     )
+
+
+@app.route('/admin/reviews')
+@admin_required
+def admin_site_reviews():
+    """Review ratings, feedback, and response coverage."""
+    audit("admin_view", actor=session.get("user_email"),
+          outcome="view", details={"page": "reviews"})
+    try:
+        with get_db_engine().connect() as connection:
+            review_summary = _site_review_summary(connection)
+            reviews = _site_reviews(connection, limit=None, include_email=True)
+    except Exception as e:
+        logger.error("Admin site reviews could not be loaded: %s", e)
+        review_summary = _site_review_summary_empty()
+        reviews = []
+        flash("Could not load site reviews.", "error")
+
+    return render_template(
+        "admin/reviews.html",
+        review_summary=review_summary,
+        reviews=reviews,
+        admin_name=session.get("user_name", "Admin"),
+    )
+
+
+@app.route('/admin/reviews/<int:review_id>/respond', methods=['POST'])
+@admin_required
+def admin_respond_to_site_review(review_id):
+    """Add or update the administrator's response to a site review."""
+    response_text = request.form.get("admin_response", "").strip()
+    if not response_text or len(response_text) > 2000:
+        flash("Responses must be between 1 and 2,000 characters.", "error")
+        return redirect(url_for("admin_site_reviews"))
+
+    email = session.get("user_email")
+    try:
+        with get_db_engine().begin() as connection:
+            result = connection.execute(text("""
+                UPDATE site_reviews
+                SET admin_response = :response,
+                    responded_by = :email,
+                    responded_at = NOW()
+                WHERE review_id = :review_id
+            """), {
+                "response": response_text,
+                "email": email,
+                "review_id": review_id,
+            })
+        if result.rowcount != 1:
+            flash("That review could not be found.", "error")
+            return redirect(url_for("admin_site_reviews"))
+    except Exception as e:
+        logger.error("Admin response failed for site review %s: %s", review_id, e)
+        flash("Your response could not be saved right now.", "error")
+        return redirect(url_for("admin_site_reviews"))
+
+    audit("admin_site_review_response", actor=email, outcome="success",
+          details={"review_id": review_id})
+    flash("Your response has been saved.", "success")
+    return redirect(url_for("admin_site_reviews"))
 
 
 @app.route('/admin/sms-delivery')

@@ -300,6 +300,7 @@ def initialize_database():
                 trial_ends_at TIMESTAMP,
                 unsubscribed_at TIMESTAMP,
                 role VARCHAR(20) DEFAULT 'citizen',
+                admin_email_verified BOOLEAN DEFAULT FALSE,
                 subscription_started_at TIMESTAMP,
                 registered_at TIMESTAMP DEFAULT NOW()
             );
@@ -384,7 +385,33 @@ def initialize_database():
 
         # 5d. Admin role + subscription tracking (idempotent, for existing DBs)
         cursor.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS role VARCHAR(20) DEFAULT 'citizen';")
+        cursor.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS admin_email_verified BOOLEAN DEFAULT FALSE;")
         cursor.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS subscription_started_at TIMESTAMP;")
+
+        # Site reviews with one editable review per account.
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS site_reviews (
+                review_id SERIAL PRIMARY KEY,
+                user_code VARCHAR(40) NOT NULL UNIQUE
+                    REFERENCES users(user_code) ON DELETE CASCADE,
+                rating SMALLINT NOT NULL CHECK (rating BETWEEN 1 AND 5),
+                comment TEXT NOT NULL
+                    CHECK (char_length(btrim(comment)) BETWEEN 1 AND 2000),
+                admin_response TEXT
+                    CHECK (admin_response IS NULL OR char_length(admin_response) <= 2000),
+                responded_by VARCHAR(120),
+                responded_at TIMESTAMP,
+                created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+                updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+            );
+        """)
+        cursor.execute(
+            "CREATE INDEX IF NOT EXISTS idx_site_reviews_updated "
+            "ON site_reviews (updated_at DESC);")
+        cursor.execute(
+            "CREATE INDEX IF NOT EXISTS idx_site_reviews_rating "
+            "ON site_reviews (rating);")
+
         # 5e. Per-county alert targeting (idempotent). Stores the county a user
         #     is most interested in so alerts can be scoped to their area.
         cursor.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS county VARCHAR(50);")

@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Verify administrator email - AthGad AI</title>
+    <link rel="stylesheet" href="/static/css/style.css?v={{ asset_version }}" />
+  </head>
+  <body class="bg-slate-950 text-slate-100 flex items-center justify-center min-h-screen px-4">
+    <main class="w-full max-w-md bg-slate-900 border border-slate-800 rounded-2xl p-8 shadow-xl text-center">
+      <h1 class="text-xl font-bold text-emerald-400 mb-3">Verify administrator email</h1>
+      <p class="text-slate-300 text-sm mb-6">
+        Confirm that you control the configured administrator email address.
+      </p>
+      <form method="POST" action="{{ url_for('verify_admin_email', token=token) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+        <button type="submit" class="bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-3 px-5 rounded-lg">
+          Verify email and enable admin access
+        </button>
+      </form>
+    </main>
+  </body>
+</html>

@@ -21,6 +21,8 @@ ROUTE_CONTRACT = frozenset({
     ("/admin/analytics", ("GET",)),
     ("/admin/reports", ("GET",)),
     ("/admin/reports/<report_type>/pdf", ("GET",)),
+    ("/admin/reviews", ("GET",)),
+    ("/admin/reviews/<int:review_id>/respond", ("POST",)),
     ("/admin/sms-delivery", ("GET",)),
     ("/admin/users", ("GET",)),
     ("/admin/users/<string:user_code>/demote", ("POST",)),
@@ -50,10 +52,12 @@ ROUTE_CONTRACT = frozenset({
     ("/profile/delete", ("POST",)),
     ("/register", ("GET",)),
     ("/register", ("POST",)),
+    ("/reviews", ("GET", "POST")),
     ("/subscribe", ("GET", "POST")),
     ("/telemetry", ("GET",)),
     ("/unsubscribe", ("GET", "POST")),
     ("/unsubscribe/reason", ("GET", "POST")),
+    ("/verify-admin-email/<token>", ("GET", "POST")),
 })
 
 

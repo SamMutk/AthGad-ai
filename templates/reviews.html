@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Review AthGad AI</title>
+    <link rel="icon" type="image/svg+xml" href="/static/favicon.svg" />
+    <link rel="stylesheet" href="/static/css/style.css?v={{ asset_version }}" />
+  </head>
+  <body class="bg-slate-950 text-slate-100 min-h-screen">
+    <header class="border-b border-slate-800 bg-slate-950 px-6 py-4">
+      <div class="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 class="text-lg font-black uppercase tracking-wider text-emerald-400">AthGad AI Reviews</h1>
+          <p class="text-xs text-slate-400">Share feedback with the team</p>
+        </div>
+        <nav class="flex gap-3">
+          <a href="/dashboard" class="border border-slate-700 hover:border-emerald-500 px-4 py-2 rounded-lg text-sm">Dashboard</a>
+          <a href="/logout" class="border border-slate-700 hover:border-rose-500 px-4 py-2 rounded-lg text-sm">Sign out</a>
+        </nav>
+      </div>
+    </header>
+
+    <main class="max-w-6xl mx-auto px-6 py-10 space-y-10">
+      {% with messages = get_flashed_messages(with_categories=true) %}
+      {% for category, message in messages %}
+      <div class="p-4 rounded-lg text-sm {% if category == 'error' or category == 'warning' %}bg-rose-950/50 border border-rose-800 text-rose-200{% else %}bg-emerald-950/50 border border-emerald-800 text-emerald-200{% endif %}">{{ message }}</div>
+      {% endfor %}
+      {% endwith %}
+
+      <section class="grid lg:grid-cols-[0.8fr_1.2fr] gap-8">
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-6">
+          <h2 class="text-xs font-bold uppercase tracking-widest text-emerald-400 mb-5">Community rating</h2>
+          <div class="flex items-end gap-3 mb-6">
+            <span class="text-5xl font-black text-white">{{ "%.1f"|format(review_summary.average) }}</span>
+            <div class="pb-1">
+              <div class="text-amber-400 text-xl" aria-label="Average rating out of five">★★★★★</div>
+              <p class="text-xs text-slate-400">{{ review_summary.total }} review{% if review_summary.total != 1 %}s{% endif %}</p>
+            </div>
+          </div>
+          <div class="space-y-3">
+            {% for star in [5, 4, 3, 2, 1] %}
+            <div class="grid grid-cols-[2.5rem_1fr_2rem] items-center gap-3 text-xs">
+              <span class="text-slate-300">{{ star }} ★</span>
+              <div class="h-2.5 rounded-full bg-slate-800 overflow-hidden">
+                <div class="h-full rounded-full bg-emerald-500" style="width: {{ review_summary.rating_percentages[star] }}%"></div>
+              </div>
+              <span class="text-right text-slate-400">{{ review_summary.rating_counts[star] }}</span>
+            </div>
+            {% endfor %}
+          </div>
+        </div>
+
+        <form method="post" action="/reviews" class="bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-5">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+          <div>
+            <h2 class="text-xl font-bold text-white">{% if user_review %}Update your review{% else %}Rate your experience{% endif %}</h2>
+            <p class="text-sm text-slate-400 mt-1">One review per account. You can edit it any time.</p>
+          </div>
+          <fieldset>
+            <legend class="text-sm font-semibold text-slate-300 mb-2">Your rating</legend>
+            <div class="flex flex-wrap gap-2">
+              {% for star in [1, 2, 3, 4, 5] %}
+              <label class="cursor-pointer">
+                <input class="sr-only peer" type="radio" name="rating" value="{{ star }}" required {% if user_review and user_review.rating == star %}checked{% endif %} />
+                <span class="block border border-slate-700 peer-checked:border-amber-400 peer-checked:bg-amber-400/10 rounded-lg px-3 py-2 text-amber-400 hover:border-amber-400" aria-label="{{ star }} star{% if star != 1 %}s{% endif %}">
+                  {% for mark in range(star) %}★{% endfor %}
+                </span>
+              </label>
+              {% endfor %}
+            </div>
+          </fieldset>
+          <div>
+            <label for="review-comment" class="block text-sm font-semibold text-slate-300 mb-2">Your comment</label>
+            <textarea id="review-comment" name="comment" rows="5" maxlength="2000" required class="w-full bg-slate-950 border border-slate-700 rounded-xl px-4 py-3 text-sm text-slate-100 focus:outline-none focus:border-emerald-500" placeholder="What worked well, and what could we improve?">{{ user_review.comment if user_review else "" }}</textarea>
+            <p class="text-xs text-slate-500 mt-1">Up to 2,000 characters. Your public display name is your first name.</p>
+          </div>
+          <button type="submit" class="bg-emerald-600 hover:bg-emerald-500 text-white font-bold px-5 py-3 rounded-xl text-sm">
+            {% if user_review %}Save review{% else %}Submit review{% endif %}
+          </button>
+        </form>
+      </section>
+
+      <section>
+        <div class="flex items-end justify-between gap-4 mb-5">
+          <div>
+            <h2 class="text-2xl font-black text-white">Recent reviews</h2>
+            <p class="text-sm text-slate-400 mt-1">Your name is shown as a first name only.</p>
+          </div>
+          <a href="/#site-reviews" class="text-sm text-emerald-400 hover:text-emerald-300">Public reviews</a>
+        </div>
+        <div class="grid md:grid-cols-2 gap-4">
+          {% for review in reviews %}
+          <article class="bg-slate-900 border border-slate-800 rounded-2xl p-5">
+            <div class="flex justify-between gap-4">
+              <div>
+                <h3 class="font-bold text-white">{{ review.author }}</h3>
+                <p class="text-xs text-slate-500 mt-1">{{ review.updated_at.strftime("%b %d, %Y") if review.updated_at else "" }}</p>
+              </div>
+              <span class="text-amber-400 whitespace-nowrap" aria-label="{{ review.rating }} out of 5 stars">
+                {% for star in range(review.rating) %}★{% endfor %}{% for star in range(5 - review.rating) %}<span class="text-slate-700">★</span>{% endfor %}
+              </span>
+            </div>
+            <p class="text-sm leading-relaxed text-slate-300 mt-4 whitespace-pre-line">{{ review.comment }}</p>
+            {% if review.admin_response %}
+            <div class="mt-4 border-l-2 border-emerald-500 pl-4">
+              <p class="text-[11px] font-bold uppercase tracking-wider text-emerald-400">AthGad AI response</p>
+              <p class="text-sm text-slate-300 mt-1 whitespace-pre-line">{{ review.admin_response }}</p>
+            </div>
+            {% endif %}
+          </article>
+          {% else %}
+          <p class="text-sm text-slate-400">No reviews have been submitted yet.</p>
+          {% endfor %}
+        </div>
+      </section>
+    </main>
+  </body>
+</html>

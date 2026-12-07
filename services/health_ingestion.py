@@ -5,14 +5,31 @@ import hashlib
 import random
 import logging
 from datetime import datetime, timedelta
+from typing import Optional
 
 import httpx
+from dotenv import load_dotenv
 
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from core.county_registry import COVERED_COUNTIES
 
 logger = logging.getLogger(__name__)
+
+dotenv_path = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+    "config",
+    ".env",
+)
+load_dotenv(dotenv_path)
+
+
+def _first_nonempty_value(record: dict, *keys):
+    for key in keys:
+        value = record.get(key)
+        if value is not None and (not isinstance(value, str) or value.strip()):
+            return value
+    return None
 
 
 # ---------------------------------------------------------------------------
@@ -142,18 +159,19 @@ class MinistryHealthProvider(HealthDataProvider):
 
     def _normalize_row(self, raw: dict) -> dict:
         """Maps a ministry-provider row to the canonical ingestion schema."""
-        ts = raw.get("timestamp") or raw.get("date") or raw.get("report_date")
-        county = raw.get("county") or raw.get("county_name") or raw.get("sub_county")
-        disease = raw.get("disease_type") or raw.get("disease") or raw.get("condition")
-        cases = raw.get("reported_cases") or raw.get("cases") or raw.get("total_cases")
-        rate = raw.get("facility_reporting_rate_pct") or raw.get("reporting_rate") or 0.0
+        ts = _first_nonempty_value(raw, "timestamp", "date", "report_date")
+        county = _first_nonempty_value(raw, "county", "county_name", "sub_county")
+        disease = _first_nonempty_value(raw, "disease_type", "disease", "condition")
+        cases = _first_nonempty_value(raw, "reported_cases", "cases", "total_cases")
+        rate = _first_nonempty_value(
+            raw, "facility_reporting_rate_pct", "reporting_rate")
 
         return {
             "timestamp": ts,
-            "county": str(county).strip(),
-            "disease_type": str(disease).strip(),
+            "county": str(county or "").strip(),
+            "disease_type": str(disease or "").strip(),
             "reported_cases": int(cases or 0),
-            "facility_reporting_rate_pct": float(rate or 0.0),
+            "facility_reporting_rate_pct": float(rate) if rate is not None else 0.0,
             "source": self.source,
         }
 
@@ -163,7 +181,11 @@ class MinistryHealthProvider(HealthDataProvider):
             return []
         with open(self.csv_path, newline="", encoding="utf-8") as fh:
             reader = csv.DictReader(fh)
-            return [self._normalize_row(row) for row in reader if row.get("county")]
+            return [
+                self._normalize_row(row)
+                for row in reader
+                if _first_nonempty_value(row, "county", "county_name", "sub_county")
+            ]
 
     def _fetch_from_api(self) -> list:
         if not self.api_url:
@@ -178,8 +200,21 @@ class MinistryHealthProvider(HealthDataProvider):
                 logger.warning("MinistryHealthProvider: API returned status %s", resp.status_code)
                 return []
             data = resp.json()
-            rows = data if isinstance(data, list) else data.get("data", data.get("records", []))
-            return [self._normalize_row(r) for r in rows if r.get("county")]
+            if isinstance(data, list):
+                rows = data
+            elif isinstance(data, dict):
+                rows = data.get("data") or data.get("records") or []
+            else:
+                rows = []
+            if not isinstance(rows, list):
+                logger.warning("MinistryHealthProvider: API response did not contain a record list")
+                return []
+            return [
+                self._normalize_row(row)
+                for row in rows
+                if isinstance(row, dict)
+                and _first_nonempty_value(row, "county", "county_name", "sub_county")
+            ]
         except Exception as e:
             logger.error("MinistryHealthProvider: API fetch error: %s", e)
             return []
@@ -198,23 +233,102 @@ class MinistryHealthProvider(HealthDataProvider):
         return rows
 
 
+class NphlHealthProvider(HealthDataProvider):
+    """Fetch current public Ebola case totals from the Kenya NPHL metrics API."""
+
+    source = "nphl"
+    metrics_endpoint = "/api/analytics/metrics"
+
+    def __init__(self):
+        self.source_url = os.getenv(
+            "NPHL_SOURCE_URL", "https://dl.nphl.go.ke").strip().rstrip("/")
+
+    def fetch_weekly_payload(self) -> list:
+        url = f"{self.source_url}{self.metrics_endpoint}"
+        try:
+            response = httpx.get(
+                url,
+                headers={"Accept": "application/json", "User-Agent": "AthGadAI/1.0"},
+                timeout=20.0,
+            )
+            if response.status_code != 200:
+                logger.warning("NphlHealthProvider: API returned status %s", response.status_code)
+                return []
+            payload = response.json()
+        except (httpx.HTTPError, ValueError) as e:
+            logger.error("NphlHealthProvider: API fetch error: %s", e)
+            return []
+
+        if not isinstance(payload, dict):
+            logger.warning("NphlHealthProvider: API response was not a JSON object")
+            return []
+
+        geography = payload.get("geography")
+        by_county = geography.get("byCounty") if isinstance(geography, dict) else None
+        if not isinstance(by_county, list):
+            logger.warning("NphlHealthProvider: API response has no county breakdown")
+            return []
+
+        canonical_counties = {
+            county.casefold(): county for county in COVERED_COUNTIES
+        }
+        cases_by_county = {}
+        for item in by_county:
+            if not isinstance(item, dict):
+                continue
+            county_name = item.get("county")
+            if not isinstance(county_name, str):
+                continue
+            county = canonical_counties.get(county_name.strip().casefold())
+            cases = item.get("totalCases")
+            if county is None or cases is None or isinstance(cases, bool):
+                continue
+            try:
+                case_count = int(cases)
+            except (TypeError, ValueError, OverflowError):
+                continue
+            if case_count < 0:
+                continue
+            cases_by_county[county] = cases_by_county.get(county, 0) + case_count
+
+        if not cases_by_county:
+            logger.warning("NphlHealthProvider: No NPHL records match covered counties")
+            return []
+
+        observed_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        return [
+            {
+                "timestamp": observed_at,
+                "county": county,
+                "disease_type": "Ebola",
+                "reported_cases": cases_by_county[county],
+                "facility_reporting_rate_pct": None,
+                "source": self.source,
+            }
+            for county in COVERED_COUNTIES
+            if county in cases_by_county
+        ]
+
+
 def get_health_provider() -> HealthDataProvider:
     """
     Factory that selects the active health provider based on the
-    HEALTH_DATA_SOURCE env var ('synthetic' | 'ministry'). Defaults to
-    'synthetic' to preserve existing behaviour.
+    HEALTH_DATA_SOURCE env var ('synthetic' | 'ministry' | 'nphl'). Defaults
+    to 'synthetic' to preserve existing behaviour.
     """
     mode = os.getenv("HEALTH_DATA_SOURCE", "synthetic").strip().lower()
     if mode == "ministry":
         return MinistryHealthProvider()
+    if mode == "nphl":
+        return NphlHealthProvider()
     return SyntheticHealthProvider()
 
 
 class HealthSurveillanceDataEngine:
     """Backwards-compatible facade that delegates to the active provider."""
 
-    def __init__(self, provider: HealthDataProvider = None):
-        self.provider = provider or get_health_provider()
+    def __init__(self, provider: Optional[HealthDataProvider] = None):
+        self.provider = provider if provider is not None else get_health_provider()
         self.target_counties = getattr(self.provider, "target_counties", None) or [
             "Machakos", "Kitui", "Makueni", "Marsabit",
             "Isiolo", "Meru", "Tharaka-Nithi", "Embu",
@@ -236,10 +350,13 @@ if __name__ == "__main__":
 
     # Persist the generated surveillance records so the analytics engine has
     # real health data per county instead of only baseline fallbacks.
-    try:
-        from core.processor import AthGadDataProcessor
-        processor = AthGadDataProcessor()
-        processor.process_and_store_health(mock_payload)
-        print("Health Ingestion Pipeline: data persisted to health_records.")
-    except Exception as e:
-        print(f"Health Ingestion Pipeline: could not persist records: {e}")
+    if not json.loads(mock_payload):
+        print("Health Ingestion Pipeline: no health records to persist.")
+    else:
+        try:
+            from core.processor import AthGadDataProcessor
+            processor = AthGadDataProcessor()
+            processor.process_and_store_health(mock_payload)
+            print("Health Ingestion Pipeline: data persisted to health_records.")
+        except Exception as e:
+            print(f"Health Ingestion Pipeline: could not persist records: {e}")

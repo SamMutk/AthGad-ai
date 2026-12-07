@@ -76,6 +76,7 @@ External Data Sources → Ingestion Layer → PostgreSQL Database → AI Analyti
 | 📧 **Tiered Email Alerts**               | Rich HTML safety advisories with impact lists and proactive checklists                                                                             |
 | 💳 **M-PESA Payments**                   | 30-day free trial, then 150 KES/month via Safaricom Daraja STK Push with async webhook callback                                                    |
 | 🔔 **Subscribe / Unsubscribe Pipelines** | Web (email) and SMS (`STOP`) opt-out flows with optional feedback collection                                                                       |
+| ⭐ **User Reviews**                     | Signed-in users can rate the site, leave a comment, and update their review; public ratings and feedback appear on the landing page          |
 | 📊 **Public Telemetry Dashboard**        | Live "Detected Threats & Expected Risks" board plus county-by-county status grid                                                                   |
 | 🟢 **Dynamic Landing Risk Signals**      | Public landing page "Live Risk Signals" card with real-time drought %, disease %, and hidden-pattern data                                          |
 | 📱 **SMS Alert Management Dashboard**    | Users can subscribe, unsubscribe from SMS, or fully opt out from SMS alerts directly from the dashboard                                            |
@@ -281,8 +282,10 @@ Each risk calculation includes:
 
 ### Health Ingestion (`services/health_ingestion.py`)
 
-- Generates weekly health surveillance payloads per county
-- Stores disease types (Malaria, Cholera, Dengue, Typhoid) and reported cases
+- Loads health-source settings from `config/.env`
+- Supports synthetic data, a configured Ministry-compatible API/CSV, or the Kenya NPHL public surveillance feed
+- NPHL source: [dl.nphl.go.ke](https://dl.nphl.go.ke/) (public metrics endpoint: `/api/analytics/metrics`); its current feed is Ebola aggregate totals by county, not a general weekly disease API
+- Stores normalized per-county disease records; the NPHL adapter adds Ebola totals for covered counties returned by its feed
 - Runs via `python -m services.health_ingestion`
 
 ### Space Weather Ingestion (`services/space_weather_ingestion.py`)
@@ -447,6 +450,7 @@ Implemented via:
 - Admin role stored in `users.role` and enforced by `@admin_required`
 - Promote to admin via: `python create_admin.py admin@example.com`
 - Audit logs record all admin actions
+- Review ratings and feedback at `/admin/reviews`, reply to comments, and review the rating distribution and response coverage
 
 ### Pages
 
@@ -508,6 +512,8 @@ Implemented via:
 | -------- | --------------------- | ------------------- |
 | GET/POST | `/register`           | Create account      |
 | GET/POST | `/login`              | Login               |
+| GET/POST | `/reviews`            | Submit or update a signed-in user's review |
+| GET/POST | `/verify-admin-email/<token>` | Verify configured admin email |
 | GET      | `/logout`             | Logout              |
 | GET/POST | `/profile`            | View/edit profile   |
 | POST     | `/profile/delete`     | Delete account      |
@@ -535,6 +541,8 @@ Implemented via:
 | ------ | ----------------------------- | -------------------- |
 | GET    | `/admin`                      | Admin overview       |
 | GET    | `/admin/reports`              | Report hub           |
+| GET    | `/admin/reviews`              | Review analytics and responses |
+| POST   | `/admin/reviews/<id>/respond` | Respond to a review  |
 | GET    | `/api/v1/admin/risk-trend`    | 7-day risk charts    |
 | GET    | `/admin/sms-delivery`         | SMS delivery console |
 | GET    | `/api/v1/admin/sms-delivery`  | SMS logs API         |
@@ -611,6 +619,7 @@ DB_NAME=AthGad_db
 
 # Security
 FLASK_SECRET_KEY=your_secret_key
+ADMIN_EMAIL=mutukungina22@gmail.com
 SESSION_COOKIE_SECURE=false
 ENVIRONMENT=development
 
@@ -641,7 +650,19 @@ APP_BASE_URL=http://127.0.0.1:5000
 FLASK_HOST=127.0.0.1
 FLASK_PORT=5000
 FLASK_DEBUG=true
+
+# Public health data source
+HEALTH_DATA_SOURCE=nphl
+NPHL_SOURCE_URL=https://dl.nphl.go.ke
 ```
+
+`ADMIN_EMAIL` identifies the one account eligible for automatic administrator
+access. Register with that address (or sign in to its existing account) to
+request a signed verification link through the SMTP settings above, confirm
+the link, then sign in again. Administrator access is not granted by entering
+the address alone. Set `APP_BASE_URL` to the public HTTPS origin in production.
+For an existing database, run `python -m core.db_init` once to add the
+verification column before restarting the app.
 
 ### 3. Initialize Database
 

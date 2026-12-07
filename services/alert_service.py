@@ -1230,6 +1230,40 @@ class AthGadAlertService:
                 status="FAILED", error_detail=str(e)[:500])
             return False
 
+    def send_admin_verification_email(self, recipient_email: str, verification_url: str) -> bool:
+        """Send an email used to verify ownership of the configured admin address."""
+        if not self.smtp_password:
+            logger.error("Cannot send admin verification email: SMTP password is not configured.")
+            return False
+
+        safe_url = html.escape(verification_url, quote=True)
+        message = MIMEMultipart("alternative")
+        message["From"] = self.sender_email
+        message["To"] = recipient_email
+        message["Subject"] = "Verify your AthGad AI administrator email"
+        message.attach(MIMEText(
+            "Open this link to verify the configured administrator email: "
+            f"{verification_url}\n\nThe link expires in 24 hours.",
+            "plain",
+        ))
+        message.attach(MIMEText(
+            "<p>Confirm this email address to enable administrator access in AthGad AI.</p>"
+            f'<p><a href="{safe_url}">Verify administrator email</a></p>'
+            "<p>This link expires in 24 hours. If you did not request this, ignore this message.</p>",
+            "html",
+        ))
+
+        try:
+            with smtplib.SMTP(self.smtp_server, self.smtp_port, timeout=15) as server:
+                server.starttls()
+                server.login(self.sender_email, self.smtp_password)
+                server.sendmail(self.sender_email, recipient_email, message.as_string())
+            logger.info("Admin verification email sent to %s.", recipient_email)
+            return True
+        except Exception as e:
+            logger.error("Admin verification email could not be sent to %s: %s", recipient_email, e)
+            return False
+
     def _record_dispatch(self, *, channel, recipient, message_type, message,
                          subscription_status, status, error_detail=None):
         """
