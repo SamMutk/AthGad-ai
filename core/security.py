@@ -170,7 +170,7 @@ def apply_security_headers(response):
     # Clickjacking protection
     response.headers["X-Frame-Options"] = "DENY"
     # Referrer policy
-    response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
     # Content Security Policy (allow inline styles/scripts for local CSS + charts)
     response.headers["Content-Security-Policy"] = (
         "default-src 'self'; "

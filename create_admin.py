@@ -41,8 +41,12 @@ def promote_to_admin(email: str) -> bool:
 
 
 if __name__ == "__main__":
-    if len(sys.argv) < 2:
-        print("Usage: python create_admin.py your@email.com")
+    # Prefer an explicit CLI address; otherwise promote the deployment's
+    # ADMIN_EMAIL from config/.env or the process environment.
+    email = sys.argv[1] if len(sys.argv) > 1 else os.environ.get("ADMIN_EMAIL", "")
+    if not email:
+        print("Usage: python create_admin.py [your@email.com]")
+        print("   Or set ADMIN_EMAIL in config/.env and run: python create_admin.py")
         sys.exit(1)
-    success = promote_to_admin(sys.argv[1])
+    success = promote_to_admin(email)
     sys.exit(0 if success else 1)
