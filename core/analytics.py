@@ -4,12 +4,13 @@ import sys
 import logging
 import pandas as pd
 import numpy as np
-from datetime import datetime, timedelta
+from datetime import datetime
 from sklearn.ensemble import IsolationForest
 from core.db_helper import get_db_engine
 from sqlalchemy import text
 from core.id_codes import new_alert_code
 from core.county_registry import proactive_actions_for_risk
+from core.dataframe_utils import normalize_date_col
 
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -17,7 +18,7 @@ logger = logging.getLogger(__name__)
 
 
 # ---------------------------------------------------------------------------
-# Deterministic per-county seasonal baselines 
+# Deterministic per-county seasonal baselines
 # ---------------------------------------------------------------------------
 
 COUNTY_BASELINES = {
@@ -58,7 +59,6 @@ def _load_contamination_overrides():
 
 class AthGadAnalyticsEngine:
     def __init__(self):
-        # Operational weights as defined in your cross-domain conceptual framework
         self.w_climate = 0.40
         self.w_health = 0.40
         self.w_space = 0.20
@@ -80,13 +80,7 @@ class AthGadAnalyticsEngine:
         })
 
     def _safe_read_sql(self, query: str, params: dict) -> pd.DataFrame:
-        """
-        Runs a parameterized read query against PostgreSQL and returns a
-        DataFrame. On ANY database error (missing table, schema drift, DB
-        offline, etc.) an empty DataFrame is returned so the caller can fall
-        back to the deterministic per-county baseline. This makes the analytics
-        engine resilient instead of crashing the dashboard / API.
-        """
+        """Read SQL resiliently; return empty data on database errors."""
         try:
             engine = get_db_engine()
             return pd.read_sql_query(text(query), engine, params=params)
@@ -95,13 +89,7 @@ class AthGadAnalyticsEngine:
             return pd.DataFrame()
 
     def fetch_historical_baseline(self, county: str, days=30) -> pd.DataFrame:
-        """
-        Queries and merges temporal tracking metrics across your tables
-        scoped dynamically to a specific county to form a unique observation vector.
-        Falls back to deterministic per-county baselines when the DB is empty
-        OR when a read query fails (resilient analytics).
-        """
-
+        """Read and merge county climate, health, and space-weather histories."""
         climate_query = """
             SELECT date_trunc('day', timestamp) as date,
                    AVG(temperature_max) as temp_max,
@@ -137,59 +125,37 @@ class AthGadAnalyticsEngine:
         if df_space.empty:
             df_space = self._baseline_frame(county, days)[["date", "max_kp"]]
 
-        # Ensure datetime type alignments before joining dataframes
-        df_climate['date'] = pd.to_datetime(df_climate['date'])
-        df_health['date'] = pd.to_datetime(df_health['date'])
-        df_space['date'] = pd.to_datetime(df_space['date'])
-
-        # Merge dataframes sequentially on the normalized date index
-        master_df = pd.merge(df_climate, df_health, on='date', how='outer')
-        master_df = pd.merge(master_df, df_space, on='date', how='outer')
-
-        # Clean data structures using non-deprecated fill operations
-        master_df = master_df.bfill().ffill().fillna(0)
-        return master_df
-
+        # SQL drivers and fallback data can return differing timezone dtypes.
+        # Normalize every merge key immediately before joining.
+        df_climate = normalize_date_col(df_climate, "date")
+        df_health = normalize_date_col(df_health, "date")
+        df_space = normalize_date_col(df_space, "date")
+        master_df = pd.merge(df_climate, df_health, on="date", how="outer")
+        master_df = pd.merge(master_df, df_space, on="date", how="outer")
+        return master_df.bfill().ffill().fillna(0)
 
     def compute_anomaly_scores(self, df: pd.DataFrame, county: str = "Kitui") -> np.ndarray:
-        """
-        Executes Isolation Forest tracking to highlight multidimensional anomalies.
-        Uses a county-specific contamination value (env-overridable).
-        Returns a normalized score array where high scores indicate higher anomaly severity.
-        """
-        features = ['temp_max', 'rain', 'evapo', 'total_cases', 'max_kp']
-
+        """Return normalized anomaly scores for the feature rows."""
+        features = ["temp_max", "rain", "evapo", "total_cases", "max_kp"]
         if df is None or df.empty or len(df) < 2:
             return np.zeros(len(df) if df is not None and not df.empty else 1)
-
         X = df[features].values
-
-        contamination = self._contamination_overrides.get(county, COUNTY_CONTAMINATION.get(county, DEFAULT_CONTAMINATION))
-
-
+        contamination = self._contamination_overrides.get(
+            county, COUNTY_CONTAMINATION.get(county, DEFAULT_CONTAMINATION)
+        )
         iso_forest = IsolationForest(contamination=contamination, random_state=42)
         iso_forest.fit(X)
-
         raw_scores = iso_forest.decision_function(X)
-
-
-        denom = (raw_scores.max() - raw_scores.min() + 1e-6)
-        normalized_anomalies = (raw_scores.max() - raw_scores) / denom
-        return normalized_anomalies
-
+        denom = raw_scores.max() - raw_scores.min() + 1e-6
+        return (raw_scores.max() - raw_scores) / denom
 
     def _compute_adaptive_weights(self, df: pd.DataFrame) -> dict:
-        """
-        Dynamically adjusts bearing weights based on recent per-domain
-        volatility/trend. Returns normalized weights summing to 1.0.
-        Falls back to the static defaults when there is insufficient data.
-        """
+        """Dynamically adjust domain weights based on recent volatility."""
         defaults = {"climate": self.w_climate, "health": self.w_health, "space": self.w_space}
         if df is None or df.empty or len(df) < 3:
             return defaults
 
         def _volatility(series, ref_scale):
-            """Coefficient of variation (volatility) normalized to ~0..1."""
             s = pd.to_numeric(series, errors="coerce").dropna()
             if len(s) < 2 or ref_scale <= 0:
                 return 0.0
@@ -198,12 +164,9 @@ class AthGadAnalyticsEngine:
                 return 0.0
             return min(float(s.std() / mean) / ref_scale, 1.0)
 
-
         vol_climate = _volatility(df.get("temp_max"), 0.5) + _volatility(df.get("rain"), 1.0)
         vol_health = _volatility(df.get("total_cases"), 1.0)
         vol_space = _volatility(df.get("max_kp"), 1.0)
-
-
         raw = {
             "climate": max(defaults["climate"] + vol_climate * 0.15, 0.05),
             "health": max(defaults["health"] + vol_health * 0.15, 0.05),
@@ -212,13 +175,8 @@ class AthGadAnalyticsEngine:
         total = sum(raw.values())
         return {k: round(v / total, 4) for k, v in raw.items()}
 
-
     def _day_modulation(self, county: str, base_date, day_index: int) -> float:
-        """
-        Deterministic per-county, per-calendar-day offset (range ±5%) used to
-        keep forecast points distinct and to roll the 7-day prediction window
-        forward automatically as each day passes.
-        """
+        """Deterministic per-county daily offset (range ±5%)."""
         seed_src = f"{county}|{base_date}|{day_index}"
         digest = hashlib.sha1(seed_src.encode("utf-8")).digest()
         num = int.from_bytes(digest[:4], "little") / float(2**32)
@@ -226,27 +184,11 @@ class AthGadAnalyticsEngine:
 
     def forecast_risk(self, county: str = "Kitui", horizon: int = 7,
                       start_offset: int = 1, df: pd.DataFrame = None) -> dict:
-        """
-        Projects the composite risk score forward over `horizon` days using
-        exponential smoothing plus a linear trend on each normalized feature,
-        topped with a deterministic daily modulation so every forecast day is
-        distinct and the window rolls forward automatically.
-
-        `start_offset` selects the first forecast day relative to today
-        (1 = tomorrow, 0 = today).
-        `df` is an optional pre-fetched historical baseline DataFrame. When
-        provided it is reused (avoiding a redundant 30-day DB read when the
-        caller already fetched the data for the composite-risk computation).
-
-        Returns a dict with per-day forecast scores, a trend direction, and
-        proactive mitigation actions for the predicted risk level so every
-        future prediction carries actionable advice.
-        """
+        """Forecast future risk, reusing a supplied historical DataFrame."""
         if df is None:
             df = self.fetch_historical_baseline(county=county, days=30)
         if df is None or df.empty:
             return {"scores": [], "trend": "stable", "method": "exponential-smoothing"}
-
         weights = self._compute_adaptive_weights(df)
         features = {
             "climate": ("temp_max", 20.0, 42.0),
@@ -258,18 +200,12 @@ class AthGadAnalyticsEngine:
             s = pd.to_numeric(df[col], errors="coerce").fillna(0.0)
             return (s - lo) / (hi - lo) if hi > lo else s * 0.0
 
-
-        norm = {}
-        for domain, (col, lo, hi) in features.items():
-            norm[domain] = _normalize_series(col, lo, hi).clip(0.0, 1.0).values
-
-        base_score = 0.0
-        for domain in features:
-            base_score += weights[domain] * float(np.mean(norm[domain]))
-
+        norm = {
+            domain: _normalize_series(col, lo, hi).clip(0.0, 1.0).values
+            for domain, (col, lo, hi) in features.items()
+        }
+        base_score = sum(weights[domain] * float(np.mean(norm[domain])) for domain in features)
         base_date = datetime.now().date()
-
-
         forecasts = []
         for i in range(horizon):
             day_num = start_offset + i
@@ -278,34 +214,28 @@ class AthGadAnalyticsEngine:
             for domain in features:
                 series = norm[domain]
                 if len(series) >= 2:
-                    # Simple linear trend (least squares slope)
                     idx = np.arange(len(series), dtype=float)
                     slope = np.polyfit(idx, series, 1)[0]
-                    # Exponential smoothing level
                     alpha = 0.3
                     level = float(series[-1])
-                    for v in series:
-                        level = alpha * v + (1 - alpha) * level
-                    projected = level + slope * day_num + modulation
-                    projected = min(max(projected, 0.0), 1.0)
+                    for value in series:
+                        level = alpha * value + (1 - alpha) * level
+                    projected = min(max(level + slope * day_num + modulation, 0.0), 1.0)
                 else:
                     projected = float(series[-1]) if len(series) else 0.0
                 day_scores.append(weights[domain] * projected)
             forecasts.append(round(min(sum(day_scores), 1.0), 4))
 
-
         used = set()
-        for j, val in enumerate(forecasts):
-            probe = val
-            guard = 0
+        for j, value in enumerate(forecasts):
+            probe, guard = value, 0
             while probe in used and guard < 1000:
                 probe = round(min(probe + 0.005, 1.0), 4)
                 if probe == 1.0 and 1.0 in used:
-                    probe = round(max(val - 0.005 * (j + 1), 0.0), 4)
+                    probe = round(max(value - 0.005 * (j + 1), 0.0), 4)
                 guard += 1
             forecasts[j] = probe
             used.add(probe)
-
         if len(forecasts) >= 2:
             if forecasts[-1] > forecasts[0] + 0.02:
                 trend = "rising"
@@ -315,16 +245,8 @@ class AthGadAnalyticsEngine:
                 trend = "stable"
         else:
             trend = "stable"
-
-
         final_score = forecasts[-1] if forecasts else base_score
-        if final_score < 0.35:
-            predicted_level = "Low"
-        elif final_score < 0.70:
-            predicted_level = "Medium"
-        else:
-            predicted_level = "High"
-
+        predicted_level = "Low" if final_score < 0.35 else "Medium" if final_score < 0.70 else "High"
         return {
             "horizon_days": horizon,
             "start_offset": start_offset,
@@ -337,50 +259,32 @@ class AthGadAnalyticsEngine:
         }
 
     def calculate_composite_risk(self, county: str = "Kitui") -> dict:
-        """
-        Executes Multi-Domain Risk Fusion processing.
-        Combines individual metrics, normalizes them, and aggregates a localized score.
-        Also attaches a non-breaking `forecast` trajectory block.
-        """
-
+        """Combine climate, health, and space data into a county risk score."""
         df = self.fetch_historical_baseline(county=county, days=30)
+        # Keep downstream forecast/recompute input on the same UTC-naive dates
+        # used by fetch_historical_baseline and any future DataFrame alignments.
+        df = normalize_date_col(df, "date")
         anomaly_array = self.compute_anomaly_scores(df, county=county)
-
         latest_anomaly_severity = anomaly_array[-1] if len(anomaly_array) > 0 else 0.1
-
-        current_temp = df['temp_max'].iloc[-1] if not df.empty else 30.0
-        current_cases = df['total_cases'].iloc[-1] if not df.empty else 5
-        current_kp = df['max_kp'].iloc[-1] if not df.empty else 1.0
-
-        # Sub-domain feature normalization scales
+        current_temp = df["temp_max"].iloc[-1] if not df.empty else 30.0
+        current_cases = df["total_cases"].iloc[-1] if not df.empty else 5
+        current_kp = df["max_kp"].iloc[-1] if not df.empty else 1.0
         s_climate = min(max((current_temp - 20) / (42 - 20), 0.0), 1.0)
         s_health = min(max(current_cases / 100.0, 0.0), 1.0)
         s_space = min(max(current_kp / 9.0, 0.0), 1.0)
-
-        # Adaptive weights (seasonally aware) — loophole #3
         weights = self._compute_adaptive_weights(df)
-        w_climate = weights["climate"]
-        w_health = weights["health"]
-        w_space = weights["space"]
-
-        # Multi-Domain Fusion Formula implementation
-        base_fusion_score = (w_climate * s_climate) + (w_health * s_health) + (w_space * s_space)
-        final_composite_score = min(base_fusion_score + (0.15 * latest_anomaly_severity), 1.0)
-
-        if final_composite_score < 0.35:
-            risk_level = "Low"
-        elif final_composite_score < 0.70:
-            risk_level = "Medium"
-        else:
-            risk_level = "High"
-
-
+        base_fusion_score = (
+            weights["climate"] * s_climate
+            + weights["health"] * s_health
+            + weights["space"] * s_space
+        )
+        final_composite_score = min(base_fusion_score + 0.15 * latest_anomaly_severity, 1.0)
+        risk_level = "Low" if final_composite_score < 0.35 else "Medium" if final_composite_score < 0.70 else "High"
         try:
             forecast = self.forecast_risk(county=county, horizon=7, df=df)
         except Exception as e:
             logger.warning("Forecast warning (%s): %s", county, e)
             forecast = {"horizon_days": 7, "scores": [], "trend": "stable", "method": "exponential-smoothing"}
-
         result_payload = {
             "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
             "composite_risk_score": float(round(final_composite_score, 3)),
@@ -394,24 +298,13 @@ class AthGadAnalyticsEngine:
             },
             "forecast": forecast,
         }
-
-    
         self._log_alert_to_db(risk_level, float(round(final_composite_score, 3)), county)
-
         return result_payload
 
     def _log_alert_to_db(self, level, score, county):
-        """
-        Persists alerts into the database safely using standard native formats.
-        NOTE: This helper only RECORDS the risk row. Actual SMS/email dispatch is
-        handled exclusively by AthGadAlertService.dispatch_critical_notification
-        (called from app.py), so we do NOT run a duplicate simulated notification
-        loop here. Keeping them separate avoids double-notifying every user on
-        every dashboard refresh / risk computation.
-        """
-        engine = get_db_engine()
+        """Persist the risk row; dispatch is handled by app.py."""
         try:
-            with engine.begin() as connection:
+            with get_db_engine().begin() as connection:
                 connection.execute(text("""
                     INSERT INTO risk_alerts (alert_code, timestamp, county, calculated_score, risk_level, notified)
                     VALUES (:alert_code, NOW(), :county, :score, :level, FALSE);
@@ -421,17 +314,14 @@ class AthGadAnalyticsEngine:
                     "level": level,
                     "county": county,
                 })
-                logger.info("Database Alert Sync: Record saved to 'risk_alerts' for %s successfully via SQLAlchemy.", county)
-
+                logger.info("Database Alert Sync: Record saved for %s.", county)
                 if level in ["Medium", "High"]:
                     connection.execute(text("""
                         UPDATE risk_alerts
                         SET notified = TRUE
                         WHERE county = :county AND risk_level = :level AND timestamp >= NOW() - (INTERVAL '1 minute');
                     """), {"county": county, "level": level})
-
             _maybe_prune_risk_alerts(keep_days=30)
-
         except Exception as e:
             logger.error("Database Logging Error: %s", e)
 
@@ -446,11 +336,7 @@ _prune_insert_count = 0
 
 
 def _maybe_prune_risk_alerts(keep_days: int = 30, every: int = 20):
-    """
-    Deletes risk_alerts rows older than `keep_days` days. Called from
-    _log_alert_to_db (every compute path) but only runs the DELETE every `every`
-    inserts so the bounded-size cleanup is effectively free on hot paths.
-    """
+    """Prune old risk rows periodically to bound table growth."""
     global _prune_insert_count
     _prune_insert_count += 1
     if _prune_insert_count % every != 0:

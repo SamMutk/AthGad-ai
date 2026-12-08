@@ -1,0 +1,19 @@
+import pandas as pd
+
+from core.analytics import AthGadAnalyticsEngine
+
+
+def test_historical_baseline_merges_timezone_aware_data(monkeypatch):
+    engine = AthGadAnalyticsEngine()
+    frames = [
+        pd.DataFrame({"date": pd.to_datetime(["2026-12-01T00:00:00Z"]), "temp_max": [28], "rain": [2], "evapo": [3]}),
+        pd.DataFrame({"date": pd.to_datetime(["2026-12-01T03:00:00+03:00"]), "total_cases": [4]}),
+        pd.DataFrame({"date": pd.to_datetime(["2026-12-01 00:00:00"]), "max_kp": [2]}),
+    ]
+    monkeypatch.setattr(engine, "_safe_read_sql", lambda query, params: frames.pop(0))
+
+    result = engine.fetch_historical_baseline("Kitui", days=1)
+
+    assert len(result) == 1
+    assert result.loc[0, "total_cases"] == 4
+    assert result.loc[0, "max_kp"] == 2
