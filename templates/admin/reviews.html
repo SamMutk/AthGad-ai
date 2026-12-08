@@ -104,7 +104,9 @@
             {% endif %}
           </div>
           {% endif %}
-          <form method="post" action="{{ url_for('admin_respond_to_site_review', review_id=review.review_id) }}" class="mt-5 space-y-3">
+          {# Use the known route path directly so a stale/misregistered endpoint
+             cannot make Jinja raise BuildError while rendering this page. #}
+          <form method="post" action="/admin/reviews/{{ review.review_id }}/respond" class="mt-5 space-y-3">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
             <label for="response-{{ review.review_id }}" class="block text-xs font-semibold text-slate-300">Reply to this review</label>
             <textarea id="response-{{ review.review_id }}" name="admin_response" rows="3" maxlength="2000" required class="w-full bg-slate-950 border border-slate-700 rounded-xl px-4 py-3 text-sm text-slate-100 focus:outline-none focus:border-emerald-500" placeholder="Write a helpful response...">{{ review.admin_response or "" }}</textarea>
