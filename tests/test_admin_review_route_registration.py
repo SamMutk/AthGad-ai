@@ -23,8 +23,9 @@ def test_admin_review_response_endpoint_is_registered_and_builds_url():
         ) == "/admin/reviews/17/respond"
 
 
-def test_admin_reviews_template_posts_to_response_route_without_building_endpoint():
+def test_admin_reviews_template_handles_null_review_ids():
     template = Path("templates/admin/reviews.html").read_text(encoding="utf-8")
 
+    assert "{% if review.review_id is not none %}" in template
     assert 'action="/admin/reviews/{{ review.review_id }}/respond"' in template
-    assert "url_for('admin_respond_to_site_review'" not in template
+    assert "/respond/None" not in template

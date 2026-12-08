@@ -104,8 +104,7 @@
             {% endif %}
           </div>
           {% endif %}
-          {# Use the known route path directly so a stale/misregistered endpoint
-             cannot make Jinja raise BuildError while rendering this page. #}
+          {% if review.review_id is not none %}
           <form method="post" action="/admin/reviews/{{ review.review_id }}/respond" class="mt-5 space-y-3">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
             <label for="response-{{ review.review_id }}" class="block text-xs font-semibold text-slate-300">Reply to this review</label>
@@ -114,6 +113,9 @@
               {% if review.admin_response %}Update response{% else %}Post response{% endif %}
             </button>
           </form>
+          {% else %}
+          <p class="mt-5 text-sm text-amber-300">Response unavailable until review IDs are repaired. Apply the Neon migration `migrations/neon_site_reviews_review_id.sql`.</p>
+          {% endif %}
         </article>
         {% else %}
         <div class="bg-slate-900 border border-slate-800 rounded-2xl p-8 text-sm text-slate-400">No site reviews have been submitted yet.</div>
