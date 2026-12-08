@@ -10,7 +10,7 @@ from core.db_helper import get_db_engine
 from sqlalchemy import text
 from core.id_codes import new_alert_code
 from core.county_registry import proactive_actions_for_risk
-from core.dataframe_utils import normalize_date_col
+from core.dataframe_utils import align_merge_date
 
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -125,13 +125,15 @@ class AthGadAnalyticsEngine:
         if df_space.empty:
             df_space = self._baseline_frame(county, days)[["date", "max_kp"]]
 
-        # SQL drivers and fallback data can return differing timezone dtypes.
-        # Normalize every merge key immediately before joining.
-        df_climate = normalize_date_col(df_climate, "date")
-        df_health = normalize_date_col(df_health, "date")
-        df_space = normalize_date_col(df_space, "date")
+        # Normalize every side of each merge. The intermediate frame is also
+        # normalized explicitly before it is used as the left side of merge 2.
+        df_climate = align_merge_date(df_climate, "date")
+        df_health = align_merge_date(df_health, "date")
+        df_space = align_merge_date(df_space, "date")
         master_df = pd.merge(df_climate, df_health, on="date", how="outer")
+        master_df = align_merge_date(master_df, "date")
         master_df = pd.merge(master_df, df_space, on="date", how="outer")
+        master_df = master_df.sort_values("date").reset_index(drop=True)
         return master_df.bfill().ffill().fillna(0)
 
     def compute_anomaly_scores(self, df: pd.DataFrame, county: str = "Kitui") -> np.ndarray:
@@ -184,11 +186,13 @@ class AthGadAnalyticsEngine:
 
     def forecast_risk(self, county: str = "Kitui", horizon: int = 7,
                       start_offset: int = 1, df: pd.DataFrame = None) -> dict:
-        """Forecast future risk, reusing a supplied historical DataFrame."""
+        """Forecast future risk, normalizing date keys before any alignment."""
         if df is None:
             df = self.fetch_historical_baseline(county=county, days=30)
         if df is None or df.empty:
             return {"scores": [], "trend": "stable", "method": "exponential-smoothing"}
+        # Admin report forecasts and risk-status recomputes share this path.
+        df = align_merge_date(df, "date")
         weights = self._compute_adaptive_weights(df)
         features = {
             "climate": ("temp_max", 20.0, 42.0),
@@ -261,9 +265,7 @@ class AthGadAnalyticsEngine:
     def calculate_composite_risk(self, county: str = "Kitui") -> dict:
         """Combine climate, health, and space data into a county risk score."""
         df = self.fetch_historical_baseline(county=county, days=30)
-        # Keep downstream forecast/recompute input on the same UTC-naive dates
-        # used by fetch_historical_baseline and any future DataFrame alignments.
-        df = normalize_date_col(df, "date")
+        df = align_merge_date(df, "date")
         anomaly_array = self.compute_anomaly_scores(df, county=county)
         latest_anomaly_severity = anomaly_array[-1] if len(anomaly_array) > 0 else 0.1
         current_temp = df["temp_max"].iloc[-1] if not df.empty else 30.0
