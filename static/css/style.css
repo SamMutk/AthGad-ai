@@ -1,5 +1,5 @@
 /* AthGad AI UI stylesheet.
-   Shared utility layer plus scoped dashboard/review polish. */
+   Shared utility layer plus scoped dashboard, admin, review, and form polish. */
 
 /* Base */
 *, *::before, *::after {
@@ -25,6 +25,31 @@ img, svg {
 
 button, input, select, textarea {
   font: inherit;
+  font-size: 100%;
+  color: #f1f5f9;
+  background-color: #0f172a;
+}
+
+/* Prevent white/bright spots beneath or inside inputs, textareas, and autofilled fields */
+input, textarea, select {
+  background-color: #0f172a;
+  color: #f1f5f9;
+}
+
+input:-webkit-autofill,
+input:-webkit-autofill:hover,
+input:-webkit-autofill:focus,
+input:-webkit-autofill:active,
+textarea:-webkit-autofill,
+textarea:-webkit-autofill:hover,
+textarea:-webkit-autofill:focus,
+select:-webkit-autofill,
+select:-webkit-autofill:hover,
+select:-webkit-autofill:focus {
+  -webkit-box-shadow: 0 0 0 1000px #0f172a inset !important;
+  -webkit-text-fill-color: #f1f5f9 !important;
+  caret-color: #f1f5f9;
+  transition: background-color 5000s ease-in-out 0s;
 }
 
 button {
@@ -304,6 +329,8 @@ th, td {
 .text-amber-400 { color: #fbbf24; }
 .text-sky-300 { color: #7dd3fc; }
 .text-sky-400 { color: #38bdf8; }
+.text-blue-300 { color: #93c5fd; }
+.text-blue-400 { color: #60a5fa; }
 .text-red-200 { color: #fecaca; }
 
 .bg-slate-950 { background-color: #020617; }
@@ -320,6 +347,10 @@ th, td {
 .bg-slate-800 { background-color: #1e293b; }
 .bg-slate-800\/40 { background-color: rgba(30, 41, 59, .4); }
 .bg-slate-800\/80 { background-color: rgba(30, 41, 59, .8); }
+.bg-blue-500\/10 { background-color: rgba(59, 130, 246, .12); }
+.bg-blue-500\/20 { background-color: rgba(59, 130, 246, .22); }
+.bg-blue-950\/40 { background-color: rgba(23, 37, 84, .5); }
+.bg-blue-950\/60 { background-color: rgba(23, 37, 84, .7); }
 .bg-emerald-400 { background-color: #34d399; }
 .bg-emerald-500 { background-color: #10b981; }
 .bg-emerald-600 { background-color: #059669; }
@@ -365,6 +396,8 @@ th, td {
 .border-slate-800\/60 { border-color: rgba(30, 41, 59, .6); }
 .border-slate-800\/80 { border-color: rgba(30, 41, 59, .8); }
 .border-slate-900 { border-color: #0f172a; }
+.border-blue-500\/30 { border-color: rgba(59, 130, 246, .3); }
+.border-blue-500\/40 { border-color: rgba(59, 130, 246, .45); }
 .border-emerald-800 { border-color: #065f46; }
 .border-emerald-900\/60 { border-color: rgba(6, 78, 59, .6); }
 .border-rose-800, .border-red-800 { border-color: #9f1239; }
@@ -402,7 +435,7 @@ th, td {
 .shadow-2xl { box-shadow: 0 25px 50px rgba(0, 0, 0, .25); }
 .shadow-emerald-950\/20 { box-shadow: 0 10px 15px rgba(2, 44, 34, .2); }
 .shadow-emerald-950\/30 { box-shadow: 0 10px 15px rgba(2, 44, 34, .3); }
-.shadow-\[0_0_15px_rgba\(244\,63\,94\,0\.6\)\] { box-shadow: 0 0 15px rgba(244, 63, 94, .6); }
+.shadow-\[0_0_15px_rgba\(59\,130\,246\,0\.45\)\] { box-shadow: 0 0 15px rgba(59, 130, 246, .45); }
 .blur-2xl { filter: blur(40px); }
 .backdrop-blur { backdrop-filter: blur(8px); }
 .backdrop-blur-md { backdrop-filter: blur(12px); }
@@ -419,21 +452,21 @@ th, td {
   50% { opacity: .5; }
 }
 
-/* Gradients */
-.bg-gradient-to-r { background-image: linear-gradient(to right, #0f172a, rgba(136, 19, 55, .3)); }
-.bg-gradient-to-br { background-image: linear-gradient(to bottom right, #0f172a, rgba(120, 53, 15, .3)); }
+/* Gradients (blue-tinted admin/accent gradients) */
+.bg-gradient-to-r { background-image: linear-gradient(to right, #0f172a, rgba(30, 58, 138, .35)); }
+.bg-gradient-to-br { background-image: linear-gradient(to bottom right, #0f172a, rgba(30, 58, 138, .32)); }
 .from-slate-900 { --tw-gradient-from: #0f172a; }
-.from-rose-600 { --tw-gradient-from: #e11d48; }
+.from-blue-600 { --tw-gradient-from: #2563eb; }
 .via-slate-900 { --tw-gradient-via: #0f172a; }
 .to-slate-900 { --tw-gradient-to: #0f172a; }
-.to-amber-950\/30 { --tw-gradient-to: rgba(120, 53, 15, .3); }
-.to-rose-950\/30 { --tw-gradient-to: rgba(136, 19, 55, .3); }
+.to-blue-950\/30 { --tw-gradient-to: rgba(23, 37, 84, .35); }
 
 /* Interactive states */
 a:hover { text-decoration: none; }
 .transition { transition: color, background-color, border-color, opacity, box-shadow, transform 150ms ease; }
 .transition-all { transition: all 150ms ease; }
 .duration-200 { transition-duration: 200ms; }
+.hover\:bg-blue-500:hover { background-color: #3b82f6; }
 .hover\:bg-emerald-400:hover { background-color: #34d399; }
 .hover\:bg-emerald-500:hover { background-color: #10b981; }
 .hover\:bg-emerald-600:hover { background-color: #059669; }
@@ -444,11 +477,13 @@ a:hover { text-decoration: none; }
 .hover\:bg-rose-500:hover { background-color: #f43f5e; }
 .hover\:bg-amber-500:hover { background-color: #f59e0b; }
 .hover\:bg-amber-600:hover { background-color: #d97706; }
+.hover\:text-blue-300:hover { color: #93c5fd; }
 .hover\:text-emerald-300:hover { color: #6ee7b7; }
 .hover\:text-emerald-400:hover { color: #34d399; }
 .hover\:text-white:hover { color: #fff; }
 .hover\:text-rose-400:hover { color: #fb7185; }
 .hover\:text-slate-300:hover { color: #cbd5e1; }
+.hover\:border-blue-400:hover { border-color: #60a5fa; }
 .hover\:border-emerald-500:hover { border-color: #10b981; }
 .hover\:border-emerald-500\/50:hover { border-color: rgba(16, 185, 129, .5); }
 .hover\:border-emerald-600:hover { border-color: #059669; }
@@ -458,6 +493,7 @@ a:hover { text-decoration: none; }
 .hover\:border-slate-800:hover { border-color: #1e293b; }
 .hover\:scale-105:hover { transform: scale(1.05); }
 .focus\:outline-none:focus { outline: 2px solid transparent; outline-offset: 2px; }
+.focus\:border-blue-500:focus { border-color: #3b82f6; }
 .focus\:border-emerald-500:focus { border-color: #10b981; }
 .focus\:ring-0:focus { box-shadow: 0 0 0 0 rgba(16, 185, 129, .5); }
 .disabled\:opacity-50:disabled { opacity: .5; }
@@ -468,6 +504,55 @@ a:hover { text-decoration: none; }
 .accent-emerald-500 { accent-color: #10b981; }
 .accent-amber-500 { accent-color: #f59e0b; }
 button:disabled { cursor: not-allowed; }
+
+/* Password field with eye toggle button */
+.password-field-wrapper {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  background-color: #0f172a;
+  border: 1px solid #334155;
+  border-radius: .5rem;
+}
+
+.password-field-wrapper:focus-within {
+  border-color: #10b981;
+}
+
+.password-field-wrapper input {
+  flex: 1 1 auto;
+  width: 100%;
+  background-color: transparent !important;
+  border: 0 !important;
+  outline: none !important;
+  padding: .625rem 2.5rem .625rem .875rem;
+  color: #f1f5f9;
+}
+
+.password-toggle-btn,
+[data-password-toggle] {
+  position: absolute;
+  right: .5rem;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  height: 2rem;
+  padding: 0;
+  background-color: transparent;
+  border: 0;
+  border-radius: .375rem;
+  color: #94a3b8;
+}
+
+.password-toggle-btn:hover,
+[data-password-toggle]:hover {
+  color: #f1f5f9;
+  background-color: rgba(30, 41, 59, .7);
+}
 
 /* Responsive grid/layout utilities */
 @media (min-width: 640px) {
@@ -497,9 +582,9 @@ button:disabled { cursor: not-allowed; }
   .lg\:grid-cols-\[0\.8fr_1\.2fr\] { grid-template-columns: .8fr 1.2fr; }
 }
 
-/* ---------- Scoped Dashboard & Reviews Polish ---------- */
+/* ---------- Scoped Dashboard, Admin Blue & Reviews Polish ---------- */
 
-/* Single-line, balanced top bar (prevents wrapping and admin congestion) */
+/* Single-line, balanced top bar */
 body.bg-slate-900 > header > .max-w-7xl {
   display: flex;
   flex-wrap: wrap;
@@ -548,18 +633,32 @@ body.bg-slate-900 > header > .max-w-7xl > div:nth-child(2) button {
   white-space: nowrap;
 }
 
-/* Distinct, non-clashing admin button */
-body.bg-slate-900 > header a[href="/admin"] {
-  color: #fda4af;
-  background-color: rgba(244, 63, 94, .12);
-  border: 1px solid rgba(244, 63, 94, .45);
+/* Blue Admin Workspace button & blue-accented admin pages */
+body.bg-slate-900 > header a[href="/admin"],
+body.bg-slate-900 > header a[href^="/admin"] {
+  color: #93c5fd;
+  background-color: rgba(59, 130, 246, .16);
+  border: 1px solid rgba(96, 165, 250, .5);
   box-shadow: none;
 }
 
-body.bg-slate-900 > header a[href="/admin"]:hover {
-  color: #ffe4e6;
-  background-color: rgba(244, 63, 94, .22);
-  border-color: #fb7185;
+body.bg-slate-900 > header a[href="/admin"]:hover,
+body.bg-slate-900 > header a[href^="/admin"]:hover {
+  color: #eff6ff;
+  background-color: rgba(59, 130, 246, .28);
+  border-color: #60a5fa;
+}
+
+/* Blue background/surface accent on admin routes */
+body[data-admin-page="true"],
+body.admin-workspace {
+  background-color: #061024;
+}
+
+body[data-admin-page="true"] > header,
+body.admin-workspace > header {
+  background-color: #091733;
+  border-bottom-color: rgba(59, 130, 246, .3);
 }
 
 /* Primary upgrade CTA */
