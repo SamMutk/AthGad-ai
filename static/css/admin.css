@@ -3,6 +3,66 @@
    Extracted from inline <style> blocks in admin templates.
    ============================================================ */
 
+/* Blue admin workspace surface & header accents */
+body.admin-workspace,
+body[data-admin-page="true"] {
+  background-color: #061024;
+  color: #f1f5f9;
+}
+
+body.admin-workspace > header,
+body[data-admin-page="true"] > header {
+  background-color: #091733;
+  border-bottom-color: rgba(59, 130, 246, 0.3);
+}
+
+/* Password input wrapper & eye toggle button */
+.password-wrapper {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+}
+
+.password-wrapper > input[type="password"],
+.password-wrapper > input[type="text"] {
+  width: 100%;
+  padding-right: 2.5rem;
+  background-color: #0f172a;
+  color: #f1f5f9;
+}
+
+.password-wrapper .js-toggle-password {
+  position: absolute;
+  right: 0.625rem;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  padding: 0;
+  margin: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 0.375rem;
+  color: #94a3b8;
+  cursor: pointer;
+}
+
+.password-wrapper .js-toggle-password:hover {
+  color: #f1f5f9;
+  background-color: rgba(30, 41, 59, 0.75);
+}
+
+.password-wrapper .js-toggle-password svg {
+  width: 1rem;
+  height: 1rem;
+  display: block;
+  flex-shrink: 0;
+}
+
 /* Welcome / flash messages fade out after 3 seconds. */
 .flash-message {
   transition:
@@ -153,6 +213,7 @@
   background: rgba(100, 116, 139, 0.15);
   color: #94a3b8;
 }
+
 /* Keep ellipsis working reliably inside fixed-width table cells. */
 .table-fixed td.truncate,
 .table-fixed th.truncate {
@@ -161,11 +222,13 @@
   white-space: nowrap;
   max-width: 0;
 }
+
 /* Align every cell to the top so short columns stay tidy next to tall
    wrapped message/error-detail rows. */
 .table-fixed tbody td {
   vertical-align: top;
 }
+
 /* Subtle zebra striping for readability. */
 tbody tr:nth-child(even) {
   background: rgba(30, 41, 59, 0.35);
@@ -173,6 +236,7 @@ tbody tr:nth-child(even) {
 tbody tr:hover {
   background: rgba(30, 41, 59, 0.75) !important;
 }
+
 /* Dispatch-log pagination controls. */
 .pager-btn {
   padding: 4px 10px;
