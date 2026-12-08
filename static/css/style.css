@@ -505,12 +505,16 @@ a:hover { text-decoration: none; }
 .accent-amber-500 { accent-color: #f59e0b; }
 button:disabled { cursor: not-allowed; }
 
-/* Password field with eye toggle button */
+/* Password field with eye toggle button (.password-wrapper & .password-field-wrapper) */
+.password-wrapper,
 .password-field-wrapper {
   position: relative;
   display: flex;
   align-items: center;
   width: 100%;
+}
+
+.password-field-wrapper {
   background-color: #0f172a;
   border: 1px solid #334155;
   border-radius: .5rem;
@@ -520,20 +524,26 @@ button:disabled { cursor: not-allowed; }
   border-color: #10b981;
 }
 
-.password-field-wrapper input {
+.password-wrapper > input,
+.password-field-wrapper > input {
   flex: 1 1 auto;
   width: 100%;
-  background-color: transparent !important;
-  border: 0 !important;
-  outline: none !important;
-  padding: .625rem 2.5rem .625rem .875rem;
+  padding-right: 2.75rem !important;
   color: #f1f5f9;
 }
 
+.password-field-wrapper > input {
+  background-color: transparent !important;
+  border: 0 !important;
+  outline: none !important;
+  padding: .625rem 2.75rem .625rem .875rem !important;
+}
+
+.password-wrapper .js-toggle-password,
 .password-toggle-btn,
 [data-password-toggle] {
   position: absolute;
-  right: .5rem;
+  right: .625rem;
   top: 50%;
   transform: translateY(-50%);
   display: inline-flex;
@@ -542,16 +552,35 @@ button:disabled { cursor: not-allowed; }
   width: 2rem;
   height: 2rem;
   padding: 0;
+  margin: 0;
   background-color: transparent;
   border: 0;
   border-radius: .375rem;
   color: #94a3b8;
+  z-index: 2;
 }
 
+.password-wrapper .js-toggle-password:hover,
 .password-toggle-btn:hover,
 [data-password-toggle]:hover {
   color: #f1f5f9;
-  background-color: rgba(30, 41, 59, .7);
+  background-color: rgba(30, 41, 59, .8);
+}
+
+.password-wrapper .js-toggle-password svg,
+.password-toggle-btn svg,
+[data-password-toggle] svg {
+  width: 1.125rem;
+  height: 1.125rem;
+  display: block;
+  flex-shrink: 0;
+  fill: none;
+  stroke: currentColor;
+}
+
+.password-wrapper .js-toggle-password .eye-open:not(.hidden),
+.password-wrapper .js-toggle-password .eye-closed:not(.hidden) {
+  display: block;
 }
 
 /* Responsive grid/layout utilities */
