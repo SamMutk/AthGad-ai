@@ -578,11 +578,23 @@ button:disabled { cursor: not-allowed; }
   stroke: currentColor;
 }
 
-.password-wrapper .js-toggle-password .eye-open:not(.hidden),
-.password-wrapper .js-toggle-password .eye-closed:not(.hidden) {
+/* Password toggle icons: only show the active (non-.hidden) icon */
+.password-wrapper .js-toggle-password svg {
+  width: 1.125rem;
+  height: 1.125rem;
+  flex-shrink: 0;
+  fill: none;
+  stroke: currentColor;
+}
+
+.password-wrapper .js-toggle-password svg:not(.hidden) {
   display: block;
 }
 
+.password-wrapper .js-toggle-password svg.hidden,
+.password-wrapper .js-toggle-password .hidden {
+  display: none !important;
+}
 /* Responsive grid/layout utilities */
 @media (min-width: 640px) {
   .sm\:grid-cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
