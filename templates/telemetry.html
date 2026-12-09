@@ -59,6 +59,13 @@
       </div>
     </header>
 
+    {% set climate_items = status_board | selectattr('threat_category', 'equalto', 'climate') | list %}
+    {% set health_items = status_board | selectattr('threat_category', 'equalto', 'health') | list %}
+    {% set top_climate = (climate_items | sort(attribute='score_pct', reverse=True) | first) if climate_items else (status_board | sort(attribute='score_pct', reverse=True) | first) %}
+    {% set top_health = (health_items | sort(attribute='score_pct', reverse=True) | first) if health_items else none %}
+    {% set elevated_climate = climate_items | selectattr('risk_level', 'ne', 'Low') | map(attribute='county') | list %}
+    {% set elevated_health = health_items | selectattr('risk_level', 'ne', 'Low') | map(attribute='county') | list %}
+
     <main class="flex-1 max-w-7xl w-full mx-auto px-8 py-10 space-y-12">
       <!-- Page Intro Hero -->
       <div
@@ -110,8 +117,10 @@
               class="text-xs text-slate-400 font-semibold uppercase tracking-wider"
               >Regional Alert Status</span
             >
-            <h2 class="text-lg font-bold text-amber-400">Be Alert</h2>
-            <p class="text-xs text-slate-400">
+            <h2 class="text-lg font-bold text-amber-400" id="regional-status-label">
+              {{ 'High Alert' if high_risk_count > 0 else 'Routine Surveillance' }}
+            </h2>
+            <p class="text-xs text-slate-400" id="high-risk-summary">
               {{ high_risk_count }} Counties at High Risk
             </p>
           </div>
@@ -142,8 +151,8 @@
                 >
                   Climate Risk
                 </span>
-                <h3 class="text-lg font-bold text-white pt-2">
-                  Lack of Rain Across Seasons
+                <h3 class="text-lg font-bold text-white pt-2" id="climate-card-title">
+                  {{ top_climate.primary_threat if top_climate else 'Normal Seasonal Conditions (Low Anomaly)' }}
                 </h3>
               </div>
               <span class="text-2xl font-black text-amber-400" id="avg-climate"
@@ -151,9 +160,8 @@
               >
             </div>
 
-            <p class="text-xs text-slate-300 leading-relaxed">
-              Satellite images show the soil is drying up. Water levels in Kitui
-              and Makueni are lower than normal for this time of year.
+            <p class="text-xs text-slate-300 leading-relaxed" id="climate-card-desc">
+              {{ top_climate.main_causes if (top_climate and top_climate.main_causes) else 'Regional satellite and weather feeds remain within normal 30-day seasonal bounds across monitored counties.' }}
             </p>
 
             <div
@@ -161,15 +169,15 @@
             >
               <div>
                 <span class="text-slate-400 block">Affected Areas</span>
-                <strong class="text-slate-200"
-                  >Kitui, Makueni & Machakos</strong
-                >
+                <strong class="text-slate-200" id="climate-affected-areas">
+                  {{ (elevated_climate | join(', ')) if elevated_climate else 'None (All Counties Low Risk)' }}
+                </strong>
               </div>
               <div>
-                <span class="text-slate-400 block">Expected Impact</span>
-                <strong class="text-amber-400"
-                  >Crops May Fail (3-4 weeks)</strong
-                >
+                <span class="text-slate-400 block">Peak County Index</span>
+                <strong class="text-amber-400" id="climate-peak-county">
+                  {% if top_climate %}{{ top_climate.county }} ({{ top_climate.score_pct }}%){% else %}0.0%{% endif %}
+                </strong>
               </div>
             </div>
           </div>
@@ -185,8 +193,8 @@
                 >
                   Health Alert
                 </span>
-                <h3 class="text-lg font-bold text-white pt-2">
-                  Waterborne Diseases & Pest Surge
+                <h3 class="text-lg font-bold text-white pt-2" id="health-card-title">
+                  {{ top_health.primary_threat if top_health else 'Baseline Community Health Surveillance' }}
                 </h3>
               </div>
               <span class="text-2xl font-black text-rose-400" id="avg-health"
@@ -194,10 +202,8 @@
               >
             </div>
 
-            <p class="text-xs text-slate-300 leading-relaxed">
-              Livestock gathering at drying water holes creates breeding grounds
-              for mosquitoes and other pests. Risk of water contamination and
-              disease outbreaks is rising.
+            <p class="text-xs text-slate-300 leading-relaxed" id="health-card-desc">
+              {{ top_health.main_causes if (top_health and top_health.main_causes) else 'Reported clinic and waterborne case counts are tracking within expected 30-day county baselines.' }}
             </p>
 
             <div
@@ -205,11 +211,15 @@
             >
               <div>
                 <span class="text-slate-400 block">Affected Areas</span>
-                <strong class="text-slate-200">Marsabit & Isiolo</strong>
+                <strong class="text-slate-200" id="health-affected-areas">
+                  {{ (elevated_health | join(', ')) if elevated_health else 'None (All Counties Low Risk)' }}
+                </strong>
               </div>
               <div>
-                <span class="text-slate-400 block">What to Do</span>
-                <strong class="text-rose-400">Purify Your Water</strong>
+                <span class="text-slate-400 block">Recommended Action</span>
+                <strong class="text-rose-400" id="health-recommended-action">
+                  {{ 'Purify Water & Screen Early' if elevated_health else 'Routine Hygiene & Monitoring' }}
+                </strong>
               </div>
             </div>
           </div>
@@ -337,6 +347,7 @@
               >
                 <div
                   class="{{ bar_color }} h-full rounded-full transition-all duration-500"
+                  style="width: {{ item.score_pct }}%"
                   data-score="{{ item.score_pct }}"
                 ></div>
               </div>
@@ -373,7 +384,15 @@
       </section>
     </main>
 
-    <!-- Filter Script -->
+    <!-- Filter & Refresh Script -->
     <script src="/static/js/telemetry.js?v={{ asset_version }}"></script>
+    <script>
+      document.addEventListener("DOMContentLoaded", () => {
+        // Auto-sync live Isolation Forest calculations when arriving from "View Live"
+        if (typeof refreshTelemetry === "function") {
+          setTimeout(() => refreshTelemetry(), 250);
+        }
+      });
+    </script>
   </body>
 </html>
