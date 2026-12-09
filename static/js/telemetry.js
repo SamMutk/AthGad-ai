@@ -124,6 +124,12 @@ function refreshTelemetry() {
   }
   if (statusEl) statusEl.textContent = "Refreshing...";
 
+  // Show flowing red/blue/green/white "Routine Monitoring..." without "Threat:" while loading
+  document.querySelectorAll(".threat-footer").forEach(function (footer) {
+    footer.innerHTML =
+      '<span class="threat-loading-flow">Routine Monitoring...</span>';
+  });
+
   fetch("/api/v1/telemetry/refresh")
     .then(function (res) {
       return res.json();
@@ -218,6 +224,10 @@ function buildCountyCards(items) {
               : "border-slate-800";
       var highClass = item.risk_level === "High" ? "high" : "";
 
+      // Strip "— Routine Monitoring" if an older DB row still has it
+      var rawThreat = item.primary_threat || "Normal Seasonal Conditions";
+      var cleanThreat = rawThreat.replace(/\s*[—-]\s*Routine Monitoring$/i, "");
+
       return (
         '<div class="county-card ' +
         highClass +
@@ -248,9 +258,9 @@ function buildCountyCards(items) {
         ' h-full rounded-full transition-all duration-500" data-score="' +
         item.score_pct +
         '"></div></div></div>' +
-        '<div class="text-[11px] text-slate-400 pt-2 border-t border-slate-800 flex justify-between">' +
+        '<div class="threat-footer text-[11px] text-slate-400 pt-2 border-t border-slate-800 flex justify-between">' +
         "<span>Threat: " +
-        item.primary_threat +
+        cleanThreat +
         "</span></div></div>"
       );
     })
