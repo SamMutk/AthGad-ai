@@ -41,7 +41,7 @@ from core.county_registry import (
 )
 
 # Core Modules & Pipeline Helpers
-from analytics import AthGadAnalyticsEngine, ensure_risk_alerts_schema
+from core.analytics import AthGadAnalyticsEngine, ensure_risk_alerts_schema
 from services.alert_service import AthGadAlertService
 from services.mpesa_service import initiate_stk_push
 from core.db_helper import get_db_engine  # Removed init_db_pool import
