@@ -1214,8 +1214,14 @@ def get_alert_history():
     covered_counties = COVERED_COUNTIES
 
     query = """
-        SELECT alert_code, timestamp::text, county, calculated_score, risk_level,
-               notified, threat_summary, main_causes
+        SELECT alert_code,
+               TO_CHAR(timestamp AT TIME ZONE 'Africa/Nairobi', 'YYYY-MM-DD HH24:MI:SS') AS timestamp,
+               county,
+               calculated_score,
+               risk_level,
+               notified,
+               threat_summary,
+               main_causes
         FROM (
             SELECT alert_code, timestamp, county, calculated_score, risk_level,
                    notified, threat_summary, main_causes,
@@ -1224,7 +1230,6 @@ def get_alert_history():
         ) sub
         WHERE rn = 1;
     """
-
     try:
         with engine.connect() as connection:
             result = connection.execute(text(query))
