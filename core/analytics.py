@@ -4,6 +4,8 @@ import sys
 import logging
 import pandas as pd
 import numpy as np
+from zoneinfo import ZoneInfo
+EAT_TZ = ZoneInfo("Africa/Nairobi")
 from datetime import datetime
 from sklearn.ensemble import IsolationForest
 from core.db_helper import get_db_engine
@@ -368,7 +370,7 @@ class AthGadAnalyticsEngine:
             forecast = {"horizon_days": 7, "scores": [], "trend": "stable", "method": "exponential-smoothing"}
 
         result_payload = {
-            "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            "timestamp": datetime.now(EAT_TZ).strftime("%Y-%m-%d %H:%M:%S"),
             "composite_risk_score": float(round(final_composite_score, 3)),
             "risk_level": risk_level,
             "calamity_type": threat_report["primary_calamity"],
