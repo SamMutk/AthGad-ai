@@ -61,13 +61,44 @@ a {
   text-decoration: none;
 }
 
+/* Block A: Responsive table base & bidirectional scroll containers */
 table {
   border-collapse: collapse;
+  width: 100%;
 }
 
 th, td {
-  overflow-wrap: break-word;
-  word-break: break-word;
+  overflow-wrap: normal;
+  word-break: normal;
+  white-space: nowrap;
+}
+
+.overflow-x-auto,
+.table-scroll-wrap {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #334155 #0f172a;
+}
+
+.overflow-x-auto > table,
+.table-scroll-wrap > table {
+  width: 100%;
+  min-width: 640px;
+}
+
+.overflow-x-auto th,
+.overflow-x-auto td,
+.table-scroll-wrap th,
+.table-scroll-wrap td {
+  padding: .65rem .85rem;
+  white-space: nowrap;
+  vertical-align: middle;
 }
 
 ::placeholder {
@@ -572,29 +603,26 @@ button:disabled { cursor: not-allowed; }
 [data-password-toggle] svg {
   width: 1.125rem;
   height: 1.125rem;
-  display: block;
   flex-shrink: 0;
   fill: none;
   stroke: currentColor;
 }
 
-/* Password toggle icons: only show the active (non-.hidden) icon */
-.password-wrapper .js-toggle-password svg {
-  width: 1.125rem;
-  height: 1.125rem;
-  flex-shrink: 0;
-  fill: none;
-  stroke: currentColor;
-}
-
-.password-wrapper .js-toggle-password svg:not(.hidden) {
+.password-wrapper .js-toggle-password svg:not(.hidden),
+.password-toggle-btn svg:not(.hidden),
+[data-password-toggle] svg:not(.hidden) {
   display: block;
 }
 
 .password-wrapper .js-toggle-password svg.hidden,
-.password-wrapper .js-toggle-password .hidden {
+.password-wrapper .js-toggle-password .hidden,
+.password-toggle-btn svg.hidden,
+.password-toggle-btn .hidden,
+[data-password-toggle] svg.hidden,
+[data-password-toggle] .hidden {
   display: none !important;
 }
+
 /* Responsive grid/layout utilities */
 @media (min-width: 640px) {
   .sm\:grid-cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -623,15 +651,15 @@ button:disabled { cursor: not-allowed; }
   .lg\:grid-cols-\[0\.8fr_1\.2fr\] { grid-template-columns: .8fr 1.2fr; }
 }
 
-/* ---------- Scoped Dashboard, Admin Blue & Reviews Polish ---------- */
+/* Block B: ---------- Scoped Dashboard, Admin Blue & Reviews Polish ---------- */
 
-/* Single-line, balanced top bar */
+/* Single-line, balanced top bar across monitors, laptops, phones, and smartwatches */
 body.bg-slate-900 > header > .max-w-7xl {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: .75rem 1rem;
+  gap: .625rem .875rem;
 }
 
 body.bg-slate-900 > header > .max-w-7xl > div:first-child {
@@ -674,6 +702,112 @@ body.bg-slate-900 > header > .max-w-7xl > div:nth-child(2) button {
   white-space: nowrap;
 }
 
+/* Hide any leftover Review button in the user dashboard header */
+body.bg-slate-900 > header a[href="/reviews"] {
+  display: none !important;
+}
+
+/* Bottom Review AthGad AI placement on user dashboard */
+.dashboard-bottom-actions {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  width: 100%;
+  padding: 1.5rem 0 2.5rem;
+}
+
+.dashboard-bottom-actions a[href="/reviews"],
+.review-bottom-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .5rem;
+  padding: .75rem 1.5rem;
+  font-size: .875rem;
+  font-weight: 700;
+  color: #e2e8f0;
+  background-color: #0f172a;
+  border: 1px solid #334155;
+  border-radius: .75rem;
+  transition: all 150ms ease;
+}
+
+.dashboard-bottom-actions a[href="/reviews"]:hover,
+.review-bottom-btn:hover {
+  color: #6ee7b7;
+  border-color: #10b981;
+  background-color: rgba(16, 185, 129, .1);
+}
+
+/* Profile button: icon-only with hover/focus tooltip revealing "My Profile" */
+body.bg-slate-900 > header a[href="/profile"] {
+  position: relative;
+  width: 2.25rem;
+  height: 2.25rem;
+  padding: 0 !important;
+  color: #e2e8f0;
+  background-color: rgba(15, 23, 42, .9);
+  border: 1px solid #334155;
+  border-radius: .5rem;
+}
+
+body.bg-slate-900 > header a[href="/profile"] .nav-label {
+  position: absolute;
+  left: 50%;
+  top: calc(100% + .45rem);
+  transform: translateX(-50%) translateY(-4px);
+  padding: .3rem .6rem;
+  font-size: .7rem;
+  font-weight: 700;
+  letter-spacing: .03em;
+  color: #f8fafc;
+  background-color: #1e293b;
+  border: 1px solid #475569;
+  border-radius: .375rem;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, .45);
+  white-space: nowrap;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  z-index: 70;
+  transition: opacity 150ms ease, transform 150ms ease, visibility 150ms ease;
+}
+
+body.bg-slate-900 > header a[href="/profile"]:hover,
+body.bg-slate-900 > header a[href="/profile"]:focus-visible {
+  color: #6ee7b7;
+  border-color: #10b981;
+}
+
+body.bg-slate-900 > header a[href="/profile"]:hover .nav-label,
+body.bg-slate-900 > header a[href="/profile"]:focus-visible .nav-label {
+  opacity: 1;
+  visibility: visible;
+  transform: translateX(-50%) translateY(0);
+}
+
+/* Sign Out button: red icon-only button */
+body.bg-slate-900 > header a[href="/logout"] {
+  width: 2.25rem;
+  height: 2.25rem;
+  padding: 0 !important;
+  color: #f87171;
+  background-color: rgba(239, 68, 68, .12);
+  border: 1px solid rgba(239, 68, 68, .4);
+  border-radius: .5rem;
+}
+
+body.bg-slate-900 > header a[href="/logout"] .nav-label {
+  display: none !important;
+}
+
+body.bg-slate-900 > header a[href="/logout"]:hover,
+body.bg-slate-900 > header a[href="/logout"]:focus-visible {
+  color: #ffffff;
+  background-color: #dc2626;
+  border-color: #ef4444;
+}
+
 /* Blue Admin Workspace button & blue-accented admin pages */
 body.bg-slate-900 > header a[href="/admin"],
 body.bg-slate-900 > header a[href^="/admin"] {
@@ -690,7 +824,6 @@ body.bg-slate-900 > header a[href^="/admin"]:hover {
   border-color: #60a5fa;
 }
 
-/* Blue background/surface accent on admin routes */
 body[data-admin-page="true"],
 body.admin-workspace {
   background-color: #061024;
@@ -714,33 +847,22 @@ body.bg-slate-900 > header a[href="/subscribe"]:hover {
   border-color: #34d399;
 }
 
-/* Secondary nav links */
-body.bg-slate-900 > header a[href="/reviews"],
-body.bg-slate-900 > header a[href="/profile"] {
-  color: #e2e8f0;
-  background-color: rgba(15, 23, 42, .85);
-  border: 1px solid #334155;
-}
-
-body.bg-slate-900 > header a[href="/reviews"]:hover,
-body.bg-slate-900 > header a[href="/profile"]:hover {
-  color: #6ee7b7;
-  border-color: #10b981;
-}
-
-body.bg-slate-900 > header a[href="/logout"] {
-  color: #94a3b8;
-  background-color: transparent;
-  border: 1px solid transparent;
-}
-
-body.bg-slate-900 > header a[href="/logout"]:hover {
-  color: #fff;
-  background-color: rgba(30, 41, 59, .7);
-}
-
 body.bg-slate-900 > header label[for="county-selector"] {
   white-space: nowrap;
+}
+
+/* Ensure every card/section containing a table allows clean horizontal + vertical scroll */
+section:has(table),
+div:has(> table) {
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+section:has(table) table,
+div:has(> table) > table {
+  min-width: 680px;
 }
 
 /* SMS alert management button hierarchy */
@@ -858,16 +980,73 @@ body.bg-slate-950 article .border-l-2.border-emerald-500 {
   border-radius: 0 .5rem .5rem 0;
 }
 
+/* ---------- Cross-Device Responsive Breakpoints ---------- */
+
+/* Smartwatches & ultra-narrow screens (<= 320px) */
+@media (max-width: 320px) {
+  body {
+    font-size: 13px;
+    overflow-x: auto;
+  }
+
+  .max-w-7xl, .max-w-6xl, .max-w-5xl, .max-w-4xl {
+    padding-left: .5rem !important;
+    padding-right: .5rem !important;
+  }
+
+  .p-6, .p-7, .p-8 {
+    padding: .875rem !important;
+  }
+
+  body.bg-slate-900 > header > .max-w-7xl > div:nth-child(2) {
+    width: 100%;
+    justify-content: flex-start;
+    gap: .375rem;
+  }
+
+  body.bg-slate-900 > header a[href="/subscribe"] {
+    font-size: .6875rem;
+    padding: .4rem .55rem;
+  }
+
+  #county-selector {
+    max-width: 9.5rem;
+    font-size: .75rem;
+  }
+
+  #sms-management-panel button {
+    width: 100%;
+    white-space: normal;
+  }
+}
+
+/* Standard & large mobile phones (<= 767px) */
 @media (max-width: 767px) {
   body.bg-slate-900 > header > .max-w-7xl {
-    align-items: flex-start;
+    align-items: center;
   }
 
   body.bg-slate-900 > header > .max-w-7xl > div:nth-child(2) {
     justify-content: flex-start;
+    gap: .5rem;
   }
 
   body.bg-slate-900 > header > .max-w-7xl > div:nth-child(2) > div {
-    padding-left: .5rem;
+    padding-left: 0;
+  }
+}
+
+/* Tablets & small laptops (768px - 1279px) */
+@media (min-width: 768px) and (max-width: 1279px) {
+  .max-w-7xl {
+    padding-left: 1.25rem;
+    padding-right: 1.25rem;
+  }
+}
+
+/* Large desktop monitors & ultrawide displays (>= 1536px) */
+@media (min-width: 1536px) {
+  .max-w-7xl {
+    max-width: 90rem;
   }
 }
