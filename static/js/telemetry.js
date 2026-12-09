@@ -67,7 +67,7 @@ function updateSummaryCards(data) {
 
   if (climateTitleEl && topClimate) {
     climateTitleEl.textContent =
-      topClimate.primary_threat || "Normal Seasonal Conditions (Low Anomaly)";
+      topClimate.primary_threat || "Normal Seasonal Conditions";
   }
   if (climateDescEl && topClimate) {
     climateDescEl.textContent =
@@ -99,7 +99,7 @@ function updateSummaryCards(data) {
     healthDescEl.textContent =
       topHealth && topHealth.main_causes
         ? topHealth.main_causes
-        : "Reported clinic and waterborne case counts are tracking within expected 30-day county baselines.";
+        : "Reported clinic and waterborne illness cases are within normal seasonal levels.";
   }
   if (healthAreasEl) {
     healthAreasEl.textContent = elevatedHealth.length
