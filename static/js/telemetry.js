@@ -10,6 +10,109 @@ function applyBarWidths() {
 }
 document.addEventListener("DOMContentLoaded", applyBarWidths);
 
+// Sync the top Climate Risk, Health Alert, and Regional Status cards on refresh
+function updateSummaryCards(data) {
+  var board = Array.isArray(data.status_board) ? data.status_board : [];
+  if (!board.length) return;
+
+  var climateItems = board.filter(function (c) {
+    return c.threat_category === "climate";
+  });
+  var healthItems = board.filter(function (c) {
+    return c.threat_category === "health";
+  });
+
+  function sortByScoreDesc(arr) {
+    return arr.slice().sort(function (a, b) {
+      return (Number(b.score_pct) || 0) - (Number(a.score_pct) || 0);
+    });
+  }
+
+  var topClimate = sortByScoreDesc(climateItems.length ? climateItems : board)[0];
+  var topHealth = healthItems.length ? sortByScoreDesc(healthItems)[0] : null;
+
+  var elevatedClimate = climateItems
+    .filter(function (c) {
+      return c.risk_level && c.risk_level !== "Low";
+    })
+    .map(function (c) {
+      return c.county;
+    });
+  var elevatedHealth = healthItems
+    .filter(function (c) {
+      return c.risk_level && c.risk_level !== "Low";
+    })
+    .map(function (c) {
+      return c.county;
+    });
+
+  // Update Global Regional Status Badge
+  var highRiskCount = Number(data.high_risk_count || 0);
+  var statusLabelEl = document.getElementById("regional-status-label");
+  var highRiskSummaryEl = document.getElementById("high-risk-summary");
+  if (statusLabelEl) {
+    statusLabelEl.textContent =
+      highRiskCount > 0 ? "High Alert" : "Routine Surveillance";
+  }
+  if (highRiskSummaryEl) {
+    highRiskSummaryEl.textContent =
+      highRiskCount + " Counties at High Risk";
+  }
+
+  // Update Climate Summary Card
+  var climateTitleEl = document.getElementById("climate-card-title");
+  var climateDescEl = document.getElementById("climate-card-desc");
+  var climateAreasEl = document.getElementById("climate-affected-areas");
+  var climatePeakEl = document.getElementById("climate-peak-county");
+
+  if (climateTitleEl && topClimate) {
+    climateTitleEl.textContent =
+      topClimate.primary_threat || "Normal Seasonal Conditions (Low Anomaly)";
+  }
+  if (climateDescEl && topClimate) {
+    climateDescEl.textContent =
+      topClimate.main_causes ||
+      "Regional satellite and weather feeds remain within normal 30-day seasonal bounds across monitored counties.";
+  }
+  if (climateAreasEl) {
+    climateAreasEl.textContent = elevatedClimate.length
+      ? elevatedClimate.join(", ")
+      : "None (All Counties Low Risk)";
+  }
+  if (climatePeakEl && topClimate) {
+    climatePeakEl.textContent =
+      topClimate.county + " (" + (topClimate.score_pct ?? 0) + "%)";
+  }
+
+  // Update Health Summary Card
+  var healthTitleEl = document.getElementById("health-card-title");
+  var healthDescEl = document.getElementById("health-card-desc");
+  var healthAreasEl = document.getElementById("health-affected-areas");
+  var healthActionEl = document.getElementById("health-recommended-action");
+
+  if (healthTitleEl) {
+    healthTitleEl.textContent = topHealth
+      ? topHealth.primary_threat
+      : "Baseline Community Health Surveillance";
+  }
+  if (healthDescEl) {
+    healthDescEl.textContent =
+      topHealth && topHealth.main_causes
+        ? topHealth.main_causes
+        : "Reported clinic and waterborne case counts are tracking within expected 30-day county baselines.";
+  }
+  if (healthAreasEl) {
+    healthAreasEl.textContent = elevatedHealth.length
+      ? elevatedHealth.join(", ")
+      : "None (All Counties Low Risk)";
+  }
+  if (healthActionEl) {
+    healthActionEl.textContent = elevatedHealth.length
+      ? "Purify Water & Screen Early"
+      : "Routine Hygiene & Monitoring";
+  }
+}
+
 // Refresh the live telemetry data for all counties (no login required).
 function refreshTelemetry() {
   var statusEl = document.getElementById("refresh-status");
@@ -44,6 +147,9 @@ function refreshTelemetry() {
       var healthSpan = document.getElementById("avg-health");
       if (climateSpan) climateSpan.textContent = data.avg_climate + "%";
       if (healthSpan) healthSpan.textContent = data.avg_health + "%";
+
+      // Sync the top Climate Risk & Health Alert summary descriptions.
+      updateSummaryCards(data);
 
       // Update the "Updated:" timestamp.
       var lastSync = document.getElementById("last-sync");
