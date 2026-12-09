@@ -91,8 +91,7 @@ _COUNTY_RIVER_BASINS = {
 def build_dynamic_threat_report(county: str, risk_level: str = "Low", explanation: dict = None) -> dict:
     """
     Synthesizes threat category, short board threat, full calamity label,
-    data-driven main causes, and mitigation actions strictly from live feature
-    deviations (Z-scores & deltas) produced by AthGadAnalyticsEngine.
+    plain-language causes, and mitigation actions from live feature deviations.
     """
     explanation = explanation or {}
     dom = explanation.get("dominant_feature", "none")
@@ -104,56 +103,56 @@ def build_dynamic_threat_report(county: str, risk_level: str = "Low", explanatio
     if dom == "rain" and direction == "spike":
         blueprint_key = "Flooding & Landslides"
         category = "climate"
-        short_threat = "Heavy Rainfall & Flood Surge"
-        full_calamity = "Flash Floods, Severe Landslides & Waterborne Outbreaks"
+        short_threat = "Heavy Rainfall & Flood Risk"
+        full_calamity = "Flash Floods, Landslides & Water Contamination"
         main_causes = (
-            f"{county} County: Precipitation surged {abs(d.get('pct_change', 0))}% above the 30-day average "
-            f"({d.get('current', 0)} mm vs. {d.get('baseline_avg', 0)} mm), increasing runoff and slope saturation."
+            f"Rainfall jumped {abs(d.get('pct_change', 0))}% above the 30-day average "
+            f"({d.get('current', 0)} mm vs. {d.get('baseline_avg', 0)} mm), saturating soil and drainage paths."
         )
 
     # 2. Health / Outbreak Surge driven by live case-count spike
     elif dom == "total_cases" and direction == "spike":
         blueprint_key = "Health & Vector Outbreak"
         category = "health"
-        short_threat = "Water Contamination & Vector Outbreak"
-        full_calamity = "Waterborne & Vector-Borne Outbreak Escalation"
+        short_threat = "Rising Waterborne & Mosquito Illnesses"
+        full_calamity = "Rising Waterborne & Mosquito-Borne Illnesses"
         main_causes = (
-            f"{county} County: Reported health cases rose {abs(d.get('pct_change', 0))}% above the 30-day baseline "
-            f"({int(d.get('current', 0))} cases vs. {int(d.get('baseline_avg', 0))} avg)."
+            f"Reported clinic cases rose {abs(d.get('pct_change', 0))}% above the 30-day average "
+            f"({int(d.get('current', 0))} cases vs. {int(d.get('baseline_avg', 0))} normal)."
         )
 
-    # 3. Geomagnetic / Space-Weather Disturbance driven by live Kp spike
+    # 3. Solar / Signal Disturbance driven by live Kp spike
     elif dom == "max_kp" and direction == "spike":
         blueprint_key = "Space Weather & Telemetry"
         category = "space"
-        short_threat = "Geomagnetic & Telemetry Disturbance"
-        full_calamity = "Geomagnetic Storm & Satellite Telemetry Interference"
+        short_threat = "Solar Activity & Signal Disruption"
+        full_calamity = "Solar Storm & Communication Signal Interference"
         main_causes = (
-            f"{county} County: Geomagnetic Kp index spiked to {d.get('current', 0)} "
-            f"(30-day avg: {d.get('baseline_avg', 0)}), elevating telemetry interference risk."
+            f"Solar storm activity reached level {d.get('current', 0)} "
+            f"(30-day average: {d.get('baseline_avg', 0)}), which may briefly disrupt radio and satellite links."
         )
 
-    # 4. Rainfall Deficit / Heat / Evapotranspiration Stress driven by live dry/heat shift
+    # 4. Rainfall Deficit / Heat Stress driven by live dry/heat shift
     elif (dom == "rain" and direction == "drop") or (dom in ("temp_max", "evapo") and direction == "spike"):
         blueprint_key = "Severe Drought"
         category = "climate"
-        short_threat = "Rainfall Deficit & Soil Moisture Loss"
+        short_threat = "Low Rainfall & Dry Soil"
         full_calamity = (
-            "Severe Multi-Season Drought & Agricultural Deficits"
+            "Severe Dry Spell & Crop Moisture Shortage"
             if risk_level in ("Medium", "High")
-            else "Rainfall Deficit & Soil Moisture Loss"
+            else "Low Rainfall & Dry Soil"
         )
         metric_label = {
             "rain": "rainfall",
-            "temp_max": "maximum temperature",
-            "evapo": "evapotranspiration",
+            "temp_max": "daytime heat",
+            "evapo": "soil moisture loss",
         }.get(dom, dom)
         main_causes = (
-            f"{county} County: Driven by {metric_label} shifting {d.get('pct_change', 0)}% "
-            f"({d.get('current', 0)} vs. {d.get('baseline_avg', 0)} 30-day avg), accelerating surface drying."
+            f"Driven by {metric_label} shifting {d.get('pct_change', 0)}% from the 30-day average "
+            f"({d.get('current', 0)} vs. {d.get('baseline_avg', 0)}), drying out topsoil faster than normal."
         )
 
-    # 5. Stable / Baseline Conditions (no anomalous feature deviation in data)
+    # 5. Stable / Normal Seasonal Conditions
     else:
         rain_info = drivers.get("rain", {})
         temp_info = drivers.get("temp_max", {})
@@ -161,29 +160,29 @@ def build_dynamic_threat_report(county: str, risk_level: str = "Low", explanatio
         if risk_level == "High":
             blueprint_key = "Health & Vector Outbreak"
             category = "health"
-            short_threat = "Multi-Factor Elevated Risk Alert"
-            full_calamity = "Compound Climate & Public Health Escalation"
+            short_threat = "Combined Weather & Health Alert"
+            full_calamity = "Elevated Weather & Community Health Risk"
         elif risk_level == "Medium":
             blueprint_key = "Severe Drought"
             category = "climate"
-            short_threat = "Moderate Dryness & Thermal Watch"
-            full_calamity = "Rainfall Deficit & Soil Moisture Loss"
+            short_threat = "Moderate Dryness & Heat Watch"
+            full_calamity = "Moderate Dryness & Heat Watch"
         else:
             blueprint_key = "Baseline Surveillance"
             category = "climate"
-            short_threat = "Normal Seasonal Conditions (Low Anomaly)"
+            short_threat = "Normal Seasonal Conditions"
             full_calamity = "Normal Seasonal Conditions — Routine Monitoring"
 
         if drivers:
             main_causes = (
-                f"{county} County: Monitored indicators remain near 30-day baselines "
-                f"(Rain: {rain_info.get('current', 0)} mm vs. {rain_info.get('baseline_avg', 0)} mm avg; "
-                f"Max Temp: {temp_info.get('current', 0)}°C; Cases: {int(cases_info.get('current', 0))})."
+                f"Weather and health levels are normal for this time of year "
+                f"(Rainfall: {rain_info.get('current', 0)} mm vs. {rain_info.get('baseline_avg', 0)} mm avg; "
+                f"Max Temp: {temp_info.get('current', 0)}°C; Health cases: {int(cases_info.get('current', 0))})."
             )
         else:
             main_causes = (
-                f"{county} County: Active Isolation Forest telemetry shows {risk_level.lower()} "
-                f"composite anomaly levels with no acute single-variable spike."
+                f"Recent weather and community health readings remain within normal seasonal ranges "
+                f"with no sudden spikes detected."
             )
 
     base_blueprint = HAZARD_BLUEPRINTS[blueprint_key]
@@ -203,7 +202,6 @@ def build_dynamic_threat_report(county: str, risk_level: str = "Low", explanatio
         "cascading_effects": list(base_blueprint["cascading_effects"]),
         "proactive_solutions": localized_solutions,
     }
-
 
 def threat_category_for(county: str, risk_level: str = "Low", explanation: dict = None) -> tuple:
     """
