@@ -152,7 +152,7 @@
                   Climate Risk
                 </span>
                 <h3 class="text-lg font-bold text-white pt-2" id="climate-card-title">
-                  {{ top_climate.primary_threat if top_climate else 'Normal Seasonal Conditions (Low Anomaly)' }}
+                  {{ top_climate.primary_threat if top_climate else 'Normal Seasonal Conditions' }}
                 </h3>
               </div>
               <span class="text-2xl font-black text-amber-400" id="avg-climate"
@@ -161,7 +161,7 @@
             </div>
 
             <p class="text-xs text-slate-300 leading-relaxed" id="climate-card-desc">
-              {{ top_climate.main_causes if (top_climate and top_climate.main_causes) else 'Regional satellite and weather feeds remain within normal 30-day seasonal bounds across monitored counties.' }}
+              {{ top_climate.main_causes if (top_climate and top_climate.main_causes) else 'Weather and soil moisture levels are within normal seasonal ranges across all monitored counties.' }}
             </p>
 
             <div
@@ -203,7 +203,7 @@
             </div>
 
             <p class="text-xs text-slate-300 leading-relaxed" id="health-card-desc">
-              {{ top_health.main_causes if (top_health and top_health.main_causes) else 'Reported clinic and waterborne case counts are tracking within expected 30-day county baselines.' }}
+              {{ top_health.main_causes if (top_health and top_health.main_causes) else 'Reported clinic and waterborne illness cases are within normal seasonal levels.' }}
             </p>
 
             <div
