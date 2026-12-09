@@ -34,14 +34,14 @@ from core.security import (
 
 # Centralized county risk-profile classification (single source of truth)
 from core.county_registry import (
-    get_county_advisory,
     COVERED_COUNTIES,
-    threat_category_for,
     calamity_for,
+    threat_category_for,
+    get_county_advisory,
 )
 
 # Core Modules & Pipeline Helpers
-from core.analytics import AthGadAnalyticsEngine
+from analytics import AthGadAnalyticsEngine, ensure_risk_alerts_schema
 from services.alert_service import AthGadAlertService
 from services.mpesa_service import initiate_stk_push
 from core.db_helper import get_db_engine  # Removed init_db_pool import
