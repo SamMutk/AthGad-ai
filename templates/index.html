@@ -46,57 +46,6 @@
             Upgrade to Premium Alerts
           </a>
 
-          <a
-            href="/reviews"
-            class="border border-amber-700 hover:border-amber-400 text-amber-300 font-bold px-4 py-2 rounded-lg text-xs tracking-wider uppercase transition duration-200 cursor-pointer"
-          >
-            Review AthGad AI
-          </a>
-
-          <!-- My Profile -->
-          <a
-            href="/profile"
-            class="border border-slate-800 hover:bg-slate-900 text-slate-300 hover:text-emerald-400 font-bold px-4 py-2 rounded-lg text-xs tracking-wider uppercase transition duration-200 cursor-pointer flex items-center gap-1.5"
-          >
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke-width="2"
-              stroke="currentColor"
-              class="w-3.5 h-3.5"
-            >
-              <path
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                d="M17.982 18.725A7.488 7.488 0 0 0 12 15.75a7.488 7.488 0 0 0-5.982 2.975m11.963 0a9 9 0 1 0-11.963 0m11.963 0A8.966 8.966 0 0 1 12 21a8.966 8.966 0 0 1-5.982-2.275M15 9.75a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z"
-              />
-            </svg>
-            My Profile
-          </a>
-
-          <!-- Sign Out -->
-          <a
-            href="/logout"
-            class="border border-slate-800 hover:bg-slate-900 text-slate-400 hover:text-rose-400 font-bold px-4 py-2 rounded-lg text-xs tracking-wider uppercase transition duration-200 cursor-pointer flex items-center gap-1.5"
-          >
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke-width="2"
-              stroke="currentColor"
-              class="w-3.5 h-3.5"
-            >
-              <path
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                d="M15.75 9V5.25A2.25 2.25 0 0 0 13.5 3h-6a2.25 2.25 0 0 0-2.25 2.25v13.5A2.25 2.25 0 0 0 7.5 21h6a2.25 2.25 0 0 0 2.25-2.25V15M12 9l-3 3m0 0 3 3m-3-3h12.75"
-              />
-            </svg>
-            Sign Out
-          </a>
-
           <!-- Observation Vector Selector -->
           <div
             class="flex items-center space-x-2 pl-2 border-l border-slate-800"
@@ -121,6 +70,58 @@
               <option value="Tharaka-Nithi">Tharaka-Nithi County</option>
             </select>
           </div>
+
+          <!-- My Profile (Icon-only with hover/focus tooltip) -->
+          <a
+            href="/profile"
+            title="My Profile"
+            data-tooltip="My Profile"
+            aria-label="My Profile"
+            class="border border-slate-800 hover:bg-slate-900 text-slate-300 hover:text-emerald-400 font-bold rounded-lg text-xs tracking-wider uppercase transition duration-200 cursor-pointer inline-flex items-center justify-center"
+          >
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              fill="none"
+              viewBox="0 0 24 24"
+              stroke-width="2"
+              stroke="currentColor"
+              class="w-4 h-4"
+              aria-hidden="true"
+            >
+              <path
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                d="M17.982 18.725A7.488 7.488 0 0 0 12 15.75a7.488 7.488 0 0 0-5.982 2.975m11.963 0a9 9 0 1 0-11.963 0m11.963 0A8.966 8.966 0 0 1 12 21a8.966 8.966 0 0 1-5.982-2.275M15 9.75a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z"
+              />
+            </svg>
+            <span class="nav-label">My Profile</span>
+          </a>
+
+          <!-- Sign Out (Red icon-only button) -->
+          <a
+            href="/logout"
+            title="Sign Out"
+            data-tooltip="Sign Out"
+            aria-label="Sign Out"
+            class="border border-rose-500/40 text-rose-400 hover:text-white font-bold rounded-lg text-xs tracking-wider uppercase transition duration-200 cursor-pointer inline-flex items-center justify-center"
+          >
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              fill="none"
+              viewBox="0 0 24 24"
+              stroke-width="2"
+              stroke="currentColor"
+              class="w-4 h-4"
+              aria-hidden="true"
+            >
+              <path
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                d="M15.75 9V5.25A2.25 2.25 0 0 0 13.5 3h-6a2.25 2.25 0 0 0-2.25 2.25v13.5A2.25 2.25 0 0 0 7.5 21h6a2.25 2.25 0 0 0 2.25-2.25V15M12 9l-3 3m0 0 3 3m-3-3h12.75"
+              />
+            </svg>
+            <span class="nav-label">Sign Out</span>
+          </a>
         </div>
       </div>
     </header>
@@ -325,7 +326,7 @@
             Eastern Kenya Risk Status
           </h3>
         </div>
-        <div class="overflow-x-auto">
+        <div class="overflow-x-auto table-scroll-wrap">
           <table class="w-full text-left text-sm text-slate-300">
             <thead
               class="bg-slate-900/80 border-b border-slate-800 text-[11px] uppercase tracking-wider text-slate-400 font-bold"
@@ -347,6 +348,16 @@
             </tbody>
           </table>
         </div>
+      </div>
+
+      <!-- Bottom Review Action -->
+      <div class="dashboard-bottom-actions">
+        <a
+          href="/reviews"
+          class="review-bottom-btn border border-amber-700 hover:border-amber-400 text-amber-300 font-bold px-6 py-3 rounded-xl text-xs tracking-wider uppercase transition duration-200 cursor-pointer"
+        >
+          Review AthGad AI
+        </a>
       </div>
     </main>
 
