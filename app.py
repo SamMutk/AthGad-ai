@@ -1103,20 +1103,22 @@ def _queue_alert_dispatch(county: str, risk_data: dict):
 
 def _dispatch_for_risk_data(county: str, risk_data: dict):
     """
-    Enriches a risk payload with the county/calamity/advisory context and
-    queues the alert dispatch. Called from every risk-computation path
-    (risk-status, telemetry refresh, ingestion runner) so real Medium/High
-    alerts are always broadcast — not only when a logged-in user happens to
-    poll /api/v1/risk-status.
+    Preserves the live data-driven calamity and advisory attached by
+    AthGadAnalyticsEngine, falling back to dynamic derivation only if absent.
     """
     current_severity = risk_data.get("risk_level", "Medium")
-    live_calamity = calamity_for(county, current_severity)
+    explanation = (risk_data.get("metrics") or {}).get("anomaly_explanation")
+    live_calamity = risk_data.get("calamity_type") or calamity_for(
+        county, current_severity, explanation=explanation
+    )
     risk_data["county"] = county
     risk_data["calamity_type"] = live_calamity
-    risk_data["advisory"] = get_county_advisory(county, live_calamity)
+    if not risk_data.get("advisory"):
+        risk_data["advisory"] = get_county_advisory(
+            county, live_calamity, explanation=explanation, risk_level=current_severity
+        )
     _queue_alert_dispatch(county, risk_data)
     return risk_data
-
 
 # =====================================================================
 # ROUTES: API (Protected)
