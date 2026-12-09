@@ -1154,44 +1154,47 @@ def get_realtime_risk_status():
 
 @app.route('/api/v1/alerts/history', methods=['GET'])
 def get_alert_history():
-    """Get alert history for all covered counties."""
+    """Get alert history for all covered counties using persisted dynamic threats."""
     engine = get_db_engine()
     covered_counties = COVERED_COUNTIES
-    
+
     query = """
-        SELECT alert_code, timestamp::text, county, calculated_score, risk_level, notified
+        SELECT alert_code, timestamp::text, county, calculated_score, risk_level,
+               notified, threat_summary, main_causes
         FROM (
-            SELECT alert_code, timestamp, county, calculated_score, risk_level, notified,
+            SELECT alert_code, timestamp, county, calculated_score, risk_level,
+                   notified, threat_summary, main_causes,
                    ROW_NUMBER() OVER (PARTITION BY county ORDER BY timestamp DESC) as rn
             FROM risk_alerts
         ) sub
         WHERE rn = 1;
     """
-    
+
     try:
         with engine.connect() as connection:
             result = connection.execute(text(query))
             db_records = {row.county: row for row in result}
-        
+
         status_board = []
         for county in covered_counties:
             has_record = county in db_records
             record = db_records[county] if has_record else None
             risk_level = record.risk_level if has_record else "Low"
-            
-            live_calamity = calamity_for(county, risk_level)
-            county_profile = get_county_advisory(county, live_calamity)
-            calamity_label = county_profile.get("primary_calamity", live_calamity)
-            
+
+            stored_threat = getattr(record, "threat_summary", None) if has_record else None
+            stored_causes = getattr(record, "main_causes", None) if has_record else None
+            calamity_label = stored_threat or calamity_for(county, risk_level)
+
             if has_record:
                 raw_score = float(record.calculated_score)
                 formatted_score = f"{round(raw_score * 100, 1)}%" if raw_score <= 1.0 else f"{raw_score}%"
-                
+
                 status_board.append({
                     "alert_code": record.alert_code,
                     "timestamp": record.timestamp,
                     "county": record.county,
                     "calamity_type": calamity_label,
+                    "main_causes": stored_causes or "",
                     "composite_rating": formatted_score,
                     "risk_level": risk_level,
                     "notified": record.notified
@@ -1202,20 +1205,20 @@ def get_alert_history():
                     "timestamp": "No Data Logged Yet",
                     "county": county,
                     "calamity_type": calamity_label,
+                    "main_causes": stored_causes or "",
                     "composite_rating": "0.0%",
                     "risk_level": "Low",
                     "notified": False
                 })
-        
+
         return jsonify(status_board), 200
-    
+
     except Exception as e:
         logger.error("Alert history error: %s", e)
         return jsonify({
             "status": "error",
             "message": "We could not load the county status updates right now. Please try again later."
         }), 500
-
 
 @app.route('/api/v1/ingest/all', methods=['POST'])
 @admin_required
