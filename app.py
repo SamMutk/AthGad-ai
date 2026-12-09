@@ -418,97 +418,144 @@ def _compute_live_county_risk(county):
         return None, "Offline", "stable"
 
 
-def _build_status_board(force_recompute=False):
+def _build_status_board(force_recompute: bool = False) -> dict:
     """
-    Build live composite-risk status board for all covered counties.
-    
-    Args:
-        force_recompute: If True, recompute all counties through analytics engine.
-    
-    Returns:
-        dict with status_board, avg_climate, avg_health, high_risk_count
+    Builds the unified status board across all covered Eastern Kenya counties.
+    - When force_recompute=False: reads the latest persisted row per county from
+      `risk_alerts` (including stored `threat_summary` and `main_causes`), only
+      recomputing counties that have no logged row yet.
+    - When force_recompute=True: runs `analytics_engine.calculate_composite_risk`
+      for every county, dispatches any required alerts, and populates the board
+      directly from the live dynamic threat report.
     """
+    ensure_risk_alerts_schema()
     engine = get_db_engine()
-    
-    query = """
-        SELECT alert_code, timestamp::text, county, calculated_score, risk_level, notified
-        FROM (
-            SELECT alert_code, timestamp, county, calculated_score, risk_level, notified,
-                   ROW_NUMBER() OVER (PARTITION BY county ORDER BY timestamp DESC) as rn
-            FROM risk_alerts
-        ) sub
-        WHERE rn = 1;
-    """
-    
+    db_records = {}
+
+    if not force_recompute:
+        try:
+            with engine.connect() as connection:
+                rows = connection.execute(text("""
+                    SELECT alert_code, timestamp::text, county, calculated_score,
+                           risk_level, notified, threat_summary, main_causes
+                    FROM (
+                        SELECT alert_code, timestamp, county, calculated_score,
+                               risk_level, notified, threat_summary, main_causes,
+                               ROW_NUMBER() OVER (PARTITION BY county ORDER BY timestamp DESC) AS rn
+                        FROM risk_alerts
+                    ) sub
+                    WHERE rn = 1;
+                """)).fetchall()
+                db_records = {row.county: row for row in rows}
+        except Exception as e:
+            logger.warning("Status board DB read warning (falling back to live compute): %s", e)
+
     status_board = []
     climate_scores = []
     health_scores = []
-    
-    try:
-        if force_recompute:
-            db_records = {}
-        else:
-            with engine.connect() as connection:
-                result = connection.execute(text(query))
-                db_records = {row.county: row for row in result}
-        
-        for county in COVERED_COUNTIES:
-            has_record = (not force_recompute) and (county in db_records)
-            record = db_records.get(county) if has_record else None
-            
-            if has_record:
-                raw_score = float(record.calculated_score)
-                score_pct = round(raw_score * 100, 1) if raw_score <= 1.0 else round(raw_score, 1)
-                risk_level = record.risk_level
-                forecast_trend = "stable"
+    high_risk_count = 0
+
+    for county in COVERED_COUNTIES:
+        record = db_records.get(county)
+
+        if not force_recompute and record is not None:
+            raw_score = float(record.calculated_score or 0.0)
+            score_pct = round(raw_score * 100, 1) if raw_score <= 1.0 else round(raw_score, 1)
+            risk_level = record.risk_level or "Low"
+
+            # Prefer the dynamic threat stored in PostgreSQL; fall back only for pre-migration rows
+            stored_calamity = getattr(record, "threat_summary", None)
+            stored_causes = getattr(record, "main_causes", None)
+            threat_cat, default_short = threat_category_for(county, risk_level)
+            calamity_label = stored_calamity or calamity_for(county, risk_level)
+            short_threat = stored_calamity or default_short
+
+            if threat_cat == "health":
+                health_scores.append(score_pct)
             else:
-                score_pct, risk_level, forecast_trend = _compute_live_county_risk(county)
-            
-            threat_category, primary_threat = threat_category_for(county, risk_level)
-            if threat_category == "health":
-                health_scores.append(score_pct if score_pct is not None else 0.0)
-            else:
-                climate_scores.append(score_pct if score_pct is not None else 0.0)
-            
+                climate_scores.append(score_pct)
+
+            if risk_level == "High":
+                high_risk_count += 1
+
             status_board.append({
+                "alert_code": record.alert_code or "",
+                "timestamp": record.timestamp or "",
                 "county": county,
-                "score_pct": score_pct if score_pct is not None else 0.0,
+                "region": "Eastern Region",
+                "risk_score": score_pct,
+                "composite_rating": f"{score_pct}%",
                 "risk_level": risk_level,
-                "threat_category": threat_category,
-                "primary_threat": primary_threat,
-                "trend": forecast_trend
+                "threat_category": threat_cat,
+                "primary_threat": short_threat,
+                "calamity_type": calamity_label,
+                "main_causes": stored_causes or "",
+                "notified": bool(record.notified),
             })
-        
-        if force_recompute:
-            prune_risk_alerts(engine, keep_days=30)
-        
-    except Exception as e:
-        logger.warning("Telemetry Data Load Warning: %s", e)
-        for county in COVERED_COUNTIES:
-            status_board.append({
-                "county": county,
-                "score_pct": 0.0,
-                "risk_level": "Offline",
-                "threat_category": "climate",
-                "primary_threat": "Monitoring Sync Active",
-                "trend": "stable"
-            })
-    
-    valid_climate = [s for s in climate_scores if s is not None]
-    valid_health = [s for s in health_scores if s is not None]
-    
-    avg_climate = round(sum(valid_climate) / len(valid_climate), 1) if valid_climate else 0.0
-    avg_health = round(sum(valid_health) / len(valid_health), 1) if valid_health else 0.0
-    high_risk_count = sum(1 for c in status_board if c['risk_level'] == 'High')
-    
+        else:
+            # Live compute via Isolation Forest + feature attribution
+            try:
+                risk_data = analytics_engine.calculate_composite_risk(county)
+                risk_data = _dispatch_for_risk_data(county, risk_data)
+
+                raw_score = float(risk_data.get("composite_risk_score", 0.0))
+                score_pct = round(raw_score * 100, 1) if raw_score <= 1.0 else round(raw_score, 1)
+                risk_level = risk_data.get("risk_level", "Low")
+                metrics = risk_data.get("metrics") or {}
+
+                climate_scores.append(round(float(metrics.get("climate_severity", 0.0)) * 100, 1))
+                health_scores.append(round(float(metrics.get("health_severity", 0.0)) * 100, 1))
+
+                if risk_level == "High":
+                    high_risk_count += 1
+
+                short_threat = risk_data.get("short_threat") or risk_data.get("calamity_type") or calamity_for(county, risk_level)
+                calamity_label = risk_data.get("calamity_type") or short_threat
+                main_causes = risk_data.get("main_causes", "")
+                threat_cat = risk_data.get("threat_category", "climate")
+
+                status_board.append({
+                    "alert_code": "",
+                    "timestamp": risk_data.get("timestamp", _eat_str()),
+                    "county": county,
+                    "region": "Eastern Region",
+                    "risk_score": score_pct,
+                    "composite_rating": f"{score_pct}%",
+                    "risk_level": risk_level,
+                    "threat_category": threat_cat,
+                    "primary_threat": short_threat,
+                    "calamity_type": calamity_label,
+                    "main_causes": main_causes,
+                    "notified": risk_level in ("Medium", "High"),
+                })
+            except Exception as e:
+                logger.error("Status board compute failed for %s: %s", county, e)
+                fallback_calamity = calamity_for(county, "Low")
+                status_board.append({
+                    "alert_code": "",
+                    "timestamp": _eat_str(),
+                    "county": county,
+                    "region": "Eastern Region",
+                    "risk_score": 0.0,
+                    "composite_rating": "0.0%",
+                    "risk_level": "Low",
+                    "threat_category": "climate",
+                    "primary_threat": fallback_calamity,
+                    "calamity_type": fallback_calamity,
+                    "main_causes": "",
+                    "notified": False,
+                })
+
+    avg_climate = round(sum(climate_scores) / len(climate_scores), 1) if climate_scores else 0.0
+    avg_health = round(sum(health_scores) / len(health_scores), 1) if health_scores else 0.0
+
     return {
         "status_board": status_board,
         "avg_climate": avg_climate,
         "avg_health": avg_health,
         "high_risk_count": high_risk_count,
     }
-
-
+    
 # =====================================================================
 # ADMIN AUTHORIZATION HELPER
 # =====================================================================
