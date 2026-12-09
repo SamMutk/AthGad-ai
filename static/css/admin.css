@@ -214,27 +214,79 @@ body[data-admin-page="true"] > header {
   color: #94a3b8;
 }
 
-/* Keep ellipsis working reliably inside fixed-width table cells. */
-.table-fixed td.truncate,
-.table-fixed th.truncate {
-  overflow: hidden;
-  text-overflow: ellipsis;
+/* Responsive scrolling & legible columns for all Admin tables
+   (Risk Status, SMS Delivery Logs, Tracked Alert Dispatches, User Management) */
+div:has(> table),
+.overflow-x-auto {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: auto;
+  max-height: 75vh;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #334155 #0f172a;
+}
+
+div:has(> table) > table,
+.overflow-x-auto > table,
+table.table-fixed {
+  table-layout: auto !important;
+  width: 100%;
+  min-width: 820px;
+}
+
+table th,
+table td,
+.table-fixed th,
+.table-fixed td {
   white-space: nowrap;
-  max-width: 0;
+  word-break: normal !important;
+  overflow-wrap: normal !important;
+  padding: 0.75rem 0.9rem;
+  vertical-align: middle;
 }
 
-/* Align every cell to the top so short columns stay tidy next to tall
-   wrapped message/error-detail rows. */
-.table-fixed tbody td {
-  vertical-align: top;
+/* Allow long message or error detail columns to wrap cleanly at a readable width */
+.table-fixed td:last-child,
+table td.message-col,
+table td.error-col {
+  white-space: normal;
+  min-width: 240px;
+  max-width: 360px;
+  line-height: 1.45;
 }
 
-/* Subtle zebra striping for readability. */
+/* Keep badges & action buttons on one horizontal line */
+table .badge,
+table button,
+table a {
+  white-space: nowrap;
+}
+
+/* Subtle zebra striping for readability */
 tbody tr:nth-child(even) {
   background: rgba(30, 41, 59, 0.35);
 }
+
 tbody tr:hover {
   background: rgba(30, 41, 59, 0.75) !important;
+}
+
+/* Smartwatch & narrow phone adjustments for Admin header and filter chips */
+@media (max-width: 480px) {
+  body.admin-workspace > header > .max-w-7xl,
+  body[data-admin-page="true"] > header > .max-w-7xl {
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+
+  .pager-info {
+    display: block;
+    margin: 0.375rem 0 0;
+  }
 }
 
 /* Dispatch-log pagination controls. */
