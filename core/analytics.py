@@ -9,7 +9,10 @@ from sklearn.ensemble import IsolationForest
 from core.db_helper import get_db_engine
 from sqlalchemy import text
 from core.id_codes import new_alert_code
-from core.county_registry import proactive_actions_for_risk
+from core.county_registry import (
+    build_dynamic_threat_report,
+    proactive_actions_for_risk,
+)
 from core.dataframe_utils import align_merge_date
 
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -18,7 +21,7 @@ logger = logging.getLogger(__name__)
 
 
 # ---------------------------------------------------------------------------
-# Deterministic per-county seasonal baselines
+# Deterministic per-county seasonal baselines (fallback when DB has no rows)
 # ---------------------------------------------------------------------------
 
 COUNTY_BASELINES = {
@@ -43,6 +46,25 @@ COUNTY_CONTAMINATION = {
     "Embu": 0.10,
     "Tharaka-Nithi": 0.12,
 }
+
+_schema_verified = False
+
+
+def ensure_risk_alerts_schema():
+    """Safely adds threat_summary and main_causes columns if missing."""
+    global _schema_verified
+    if _schema_verified:
+        return
+    try:
+        with get_db_engine().begin() as conn:
+            conn.execute(text("""
+                ALTER TABLE risk_alerts
+                ADD COLUMN IF NOT EXISTS threat_summary TEXT,
+                ADD COLUMN IF NOT EXISTS main_causes TEXT;
+            """))
+        _schema_verified = True
+    except Exception as e:
+        logger.warning("Schema check warning on risk_alerts: %s", e)
 
 
 def _load_contamination_overrides():
@@ -125,8 +147,6 @@ class AthGadAnalyticsEngine:
         if df_space.empty:
             df_space = self._baseline_frame(county, days)[["date", "max_kp"]]
 
-        # Normalize every side of each merge. The intermediate frame is also
-        # normalized explicitly before it is used as the left side of merge 2.
         df_climate = align_merge_date(df_climate, "date")
         df_health = align_merge_date(df_health, "date")
         df_space = align_merge_date(df_space, "date")
@@ -150,6 +170,55 @@ class AthGadAnalyticsEngine:
         raw_scores = iso_forest.decision_function(X)
         denom = raw_scores.max() - raw_scores.min() + 1e-6
         return (raw_scores.max() - raw_scores) / denom
+
+    def explain_anomaly_drivers(self, df: pd.DataFrame) -> dict:
+        """
+        Extracts signed Z-scores and percentage shifts for the latest observation
+        against the 30-day rolling window so threat descriptions reflect live data.
+        """
+        features = ["temp_max", "rain", "evapo", "total_cases", "max_kp"]
+        if df is None or len(df) < 2:
+            return {"dominant_feature": "none", "direction": "stable", "drivers": {}}
+
+        latest = df.iloc[-1]
+        history = df.iloc[:-1]
+        drivers = {}
+
+        for col in features:
+            series = pd.to_numeric(history[col], errors="coerce").dropna()
+            val = float(pd.to_numeric(latest[col], errors="coerce") or 0.0)
+            if len(series) == 0:
+                mean, std = val, 0.0
+            else:
+                mean = float(series.mean())
+                std = float(series.std())
+
+            # Compare against rolling std (with a sensible minimum floor to avoid noise spikes)
+            effective_std = max(std, abs(mean) * 0.10, 0.25)
+            z_score = (val - mean) / effective_std
+            pct_change = ((val - mean) / (abs(mean) + 1e-6)) * 100.0 if abs(mean) > 1e-6 else 0.0
+
+            drivers[col] = {
+                "current": round(val, 2),
+                "baseline_avg": round(mean, 2),
+                "z_score": round(z_score, 2),
+                "pct_change": round(pct_change, 1),
+            }
+
+        dominant_col = max(drivers, key=lambda k: abs(drivers[k]["z_score"]))
+        dominant_z = drivers[dominant_col]["z_score"]
+        if dominant_z >= 0.75:
+            direction = "spike"
+        elif dominant_z <= -0.75:
+            direction = "drop"
+        else:
+            direction = "stable"
+
+        return {
+            "dominant_feature": dominant_col,
+            "direction": direction,
+            "drivers": drivers,
+        }
 
     def _compute_adaptive_weights(self, df: pd.DataFrame) -> dict:
         """Dynamically adjust domain weights based on recent volatility."""
@@ -185,14 +254,17 @@ class AthGadAnalyticsEngine:
         return (num - 0.5) * 0.10
 
     def forecast_risk(self, county: str = "Kitui", horizon: int = 7,
-                      start_offset: int = 1, df: pd.DataFrame = None) -> dict:
+                      start_offset: int = 1, df: pd.DataFrame = None,
+                      explanation: dict = None) -> dict:
         """Forecast future risk, normalizing date keys before any alignment."""
         if df is None:
             df = self.fetch_historical_baseline(county=county, days=30)
         if df is None or df.empty:
             return {"scores": [], "trend": "stable", "method": "exponential-smoothing"}
-        # Admin report forecasts and risk-status recomputes share this path.
         df = align_merge_date(df, "date")
+        if explanation is None:
+            explanation = self.explain_anomaly_drivers(df)
+
         weights = self._compute_adaptive_weights(df)
         features = {
             "climate": ("temp_max", 20.0, 42.0),
@@ -240,6 +312,7 @@ class AthGadAnalyticsEngine:
                 guard += 1
             forecasts[j] = probe
             used.add(probe)
+
         if len(forecasts) >= 2:
             if forecasts[-1] > forecasts[0] + 0.02:
                 trend = "rising"
@@ -249,6 +322,7 @@ class AthGadAnalyticsEngine:
                 trend = "stable"
         else:
             trend = "stable"
+
         final_score = forecasts[-1] if forecasts else base_score
         predicted_level = "Low" if final_score < 0.35 else "Medium" if final_score < 0.70 else "High"
         return {
@@ -259,15 +333,17 @@ class AthGadAnalyticsEngine:
             "method": "exponential-smoothing+linear-trend+modulation",
             "baseline_score": round(base_score, 3),
             "predicted_risk_level": predicted_level,
-            "proactive_actions": proactive_actions_for_risk(county, predicted_level),
+            "proactive_actions": proactive_actions_for_risk(county, predicted_level, explanation=explanation),
         }
 
     def calculate_composite_risk(self, county: str = "Kitui") -> dict:
-        """Combine climate, health, and space data into a county risk score."""
+        """Combine climate, health, and space data into a county risk score and dynamic threat report."""
         df = self.fetch_historical_baseline(county=county, days=30)
         df = align_merge_date(df, "date")
         anomaly_array = self.compute_anomaly_scores(df, county=county)
         latest_anomaly_severity = anomaly_array[-1] if len(anomaly_array) > 0 else 0.1
+        explanation = self.explain_anomaly_drivers(df)
+
         current_temp = df["temp_max"].iloc[-1] if not df.empty else 30.0
         current_cases = df["total_cases"].iloc[-1] if not df.empty else 5
         current_kp = df["max_kp"].iloc[-1] if not df.empty else 1.0
@@ -282,41 +358,66 @@ class AthGadAnalyticsEngine:
         )
         final_composite_score = min(base_fusion_score + 0.15 * latest_anomaly_severity, 1.0)
         risk_level = "Low" if final_composite_score < 0.35 else "Medium" if final_composite_score < 0.70 else "High"
+
+        threat_report = build_dynamic_threat_report(county, risk_level, explanation)
+
         try:
-            forecast = self.forecast_risk(county=county, horizon=7, df=df)
+            forecast = self.forecast_risk(county=county, horizon=7, df=df, explanation=explanation)
         except Exception as e:
             logger.warning("Forecast warning (%s): %s", county, e)
             forecast = {"horizon_days": 7, "scores": [], "trend": "stable", "method": "exponential-smoothing"}
+
         result_payload = {
             "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
             "composite_risk_score": float(round(final_composite_score, 3)),
             "risk_level": risk_level,
+            "calamity_type": threat_report["primary_calamity"],
+            "short_threat": threat_report["short_threat"],
+            "threat_category": threat_report["threat_category"],
+            "main_causes": threat_report["main_causes"],
+            "advisory": threat_report,
             "metrics": {
                 "climate_severity": float(round(s_climate, 2)),
                 "health_severity": float(round(s_health, 2)),
                 "space_weather_severity": float(round(s_space, 2)),
                 "hidden_anomaly_factor": float(round(latest_anomaly_severity, 2)),
                 "adaptive_weights": weights,
+                "anomaly_explanation": explanation,
             },
             "forecast": forecast,
         }
-        self._log_alert_to_db(risk_level, float(round(final_composite_score, 3)), county)
+        self._log_alert_to_db(
+            risk_level,
+            float(round(final_composite_score, 3)),
+            county,
+            threat_summary=threat_report["primary_calamity"],
+            main_causes=threat_report["main_causes"],
+        )
         return result_payload
 
-    def _log_alert_to_db(self, level, score, county):
-        """Persist the risk row; dispatch is handled by app.py."""
+    def _log_alert_to_db(self, level, score, county, threat_summary=None, main_causes=None):
+        """Persist the risk row including generated threat description."""
+        ensure_risk_alerts_schema()
         try:
             with get_db_engine().begin() as connection:
                 connection.execute(text("""
-                    INSERT INTO risk_alerts (alert_code, timestamp, county, calculated_score, risk_level, notified)
-                    VALUES (:alert_code, NOW(), :county, :score, :level, FALSE);
+                    INSERT INTO risk_alerts (
+                        alert_code, timestamp, county, calculated_score,
+                        risk_level, notified, threat_summary, main_causes
+                    )
+                    VALUES (
+                        :alert_code, NOW(), :county, :score,
+                        :level, FALSE, :threat_summary, :main_causes
+                    );
                 """), {
                     "alert_code": new_alert_code(county),
                     "score": score,
                     "level": level,
                     "county": county,
+                    "threat_summary": threat_summary,
+                    "main_causes": main_causes,
                 })
-                logger.info("Database Alert Sync: Record saved for %s.", county)
+                logger.info("Database Alert Sync: Record saved for %s (%s).", county, threat_summary)
                 if level in ["Medium", "High"]:
                     connection.execute(text("""
                         UPDATE risk_alerts
@@ -330,7 +431,7 @@ class AthGadAnalyticsEngine:
 
 if __name__ == "__main__":
     engine = AthGadAnalyticsEngine()
-    analysis_output = engine.calculate_composite_risk("Kitui")
+    analysis_output = engine.calculate_composite_risk("Makueni")
     print("\nCleaned AI Core Execution Output Payload:\n", analysis_output)
 
 
