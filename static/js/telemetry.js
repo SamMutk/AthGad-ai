@@ -16,7 +16,7 @@ function updateSummaryCards(data) {
   if (!board.length) return;
 
   var climateItems = board.filter(function (c) {
-    return c.threat_category === "climate";
+    return c.threat_category === "climate" || c.threat_category === "space";
   });
   var healthItems = board.filter(function (c) {
     return c.threat_category === "health";
@@ -29,7 +29,7 @@ function updateSummaryCards(data) {
   }
 
   var topClimate = sortByScoreDesc(climateItems.length ? climateItems : board)[0];
-  var topHealth = healthItems.length ? sortByScoreDesc(healthItems)[0] : null;
+  var topHealth = sortByScoreDesc(healthItems.length ? healthItems : board)[0];
 
   var elevatedClimate = climateItems
     .filter(function (c) {
@@ -72,7 +72,7 @@ function updateSummaryCards(data) {
   if (climateDescEl && topClimate) {
     climateDescEl.textContent =
       topClimate.main_causes ||
-      "Regional satellite and weather feeds remain within normal 30-day seasonal bounds across monitored counties.";
+      "Weather and soil moisture levels are within normal seasonal ranges across all monitored counties.";
   }
   if (climateAreasEl) {
     climateAreasEl.textContent = elevatedClimate.length
@@ -91,13 +91,14 @@ function updateSummaryCards(data) {
   var healthActionEl = document.getElementById("health-recommended-action");
 
   if (healthTitleEl) {
-    healthTitleEl.textContent = topHealth
-      ? topHealth.primary_threat
-      : "Baseline Community Health Surveillance";
+    healthTitleEl.textContent =
+      healthItems.length && topHealth
+        ? topHealth.primary_threat
+        : "Baseline Community Health Surveillance";
   }
   if (healthDescEl) {
     healthDescEl.textContent =
-      topHealth && topHealth.main_causes
+      healthItems.length && topHealth && topHealth.main_causes
         ? topHealth.main_causes
         : "Reported clinic and waterborne illness cases are within normal seasonal levels.";
   }
