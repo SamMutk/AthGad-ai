@@ -159,19 +159,82 @@ class AthGadAnalyticsEngine:
         return master_df.bfill().ffill().fillna(0)
 
     def compute_anomaly_scores(self, df: pd.DataFrame, county: str = "Kitui") -> np.ndarray:
-        """Return normalized anomaly scores for the feature rows."""
+        """Return calibrated anomaly scores without sub-storm Kp noise amplification."""
         features = ["temp_max", "rain", "evapo", "total_cases", "max_kp"]
         if df is None or df.empty or len(df) < 2:
             return np.zeros(len(df) if df is not None and not df.empty else 1)
-        X = df[features].values
+
+        work_df = df[features].copy()
+        # Clamp quiet geomagnetic activity (Kp < 4.5) to baseline 2.0 so routine solar wind
+        # variation does not dominate IsolationForest tree splits
+        work_df["max_kp"] = np.where(work_df["max_kp"] < 4.5, 2.0, work_df["max_kp"])
+
+        X = work_df.values
+        if np.all(np.std(X, axis=0) < 1e-6):
+            return np.zeros(len(X))
+
         contamination = self._contamination_overrides.get(
             county, COUNTY_CONTAMINATION.get(county, DEFAULT_CONTAMINATION)
         )
         iso_forest = IsolationForest(contamination=contamination, random_state=42)
         iso_forest.fit(X)
         raw_scores = iso_forest.decision_function(X)
-        denom = raw_scores.max() - raw_scores.min() + 1e-6
-        return (raw_scores.max() - raw_scores) / denom
+        # Floor denominator to prevent min-max stretching on low-variance windows
+        denom = max(float(raw_scores.max() - raw_scores.min()), 0.15)
+        scores = (raw_scores.max() - raw_scores) / denom
+        return np.clip(scores, 0.0, 1.0)
+
+    def explain_anomaly_drivers(self, df: pd.DataFrame) -> dict:
+        """
+        Extracts signed Z-scores and percentage shifts for the latest observation
+        against the 30-day rolling window, respecting NOAA Kp >= 5.0 storm thresholds.
+        """
+        features = ["temp_max", "rain", "evapo", "total_cases", "max_kp"]
+        if df is None or len(df) < 2:
+            return {"dominant_feature": "none", "direction": "stable", "drivers": {}}
+
+        latest = df.iloc[-1]
+        history = df.iloc[:-1]
+        drivers = {}
+
+        for col in features:
+            series = pd.to_numeric(history[col], errors="coerce").dropna()
+            val = float(pd.to_numeric(latest[col], errors="coerce") or 0.0)
+            if len(series) == 0:
+                mean, std = val, 0.0
+            else:
+                mean = float(series.mean())
+                std = float(series.std())
+
+            effective_std = max(std, abs(mean) * 0.12, 0.5)
+            z_score = (val - mean) / effective_std
+            pct_change = ((val - mean) / (abs(mean) + 1e-6)) * 100.0 if abs(mean) > 1e-6 else 0.0
+
+            # Suppress sub-storm Kp Z-scores below NOAA G1 (Kp 5.0)
+            if col == "max_kp" and val < 5.0:
+                z_score = 0.0
+
+            drivers[col] = {
+                "current": round(val, 2),
+                "baseline_avg": round(mean, 2),
+                "z_score": round(z_score, 2),
+                "pct_change": round(pct_change, 1),
+            }
+
+        dominant_col = max(drivers, key=lambda k: abs(drivers[k]["z_score"]))
+        dominant_z = drivers[dominant_col]["z_score"]
+        if dominant_z >= 0.75:
+            direction = "spike"
+        elif dominant_z <= -0.75:
+            direction = "drop"
+        else:
+            direction = "stable"
+
+        return {
+            "dominant_feature": dominant_col,
+            "direction": direction,
+            "drivers": drivers,
+        }
 
     def explain_anomaly_drivers(self, df: pd.DataFrame) -> dict:
         """
