@@ -87,16 +87,28 @@ _COUNTY_RIVER_BASINS = {
     "Marsabit": "seasonal lagga drainage channels",
 }
 
-
 def build_dynamic_threat_report(county: str, risk_level: str = "Low", explanation: dict = None) -> dict:
     """
     Synthesizes threat category, short board threat, full calamity label,
-    plain-language causes, and mitigation actions from live feature deviations.
+    plain-language causes, and mitigation actions from live feature deviations
+    with domain-accurate physical thresholds.
     """
     explanation = explanation or {}
+    drivers = explanation.get("drivers", {})
     dom = explanation.get("dominant_feature", "none")
     direction = explanation.get("direction", "stable")
-    drivers = explanation.get("drivers", {})
+
+    # Ignore sub-storm geomagnetic activity (NOAA G1 storm starts at Kp >= 5.0)
+    kp_current = float((drivers.get("max_kp") or {}).get("current", 0.0))
+    if dom == "max_kp" and kp_current < 5.0:
+        non_space = {k: v for k, v in drivers.items() if k != "max_kp"}
+        if non_space:
+            dom = max(non_space, key=lambda k: abs(non_space[k]["z_score"]))
+            dom_z = non_space[dom]["z_score"]
+            direction = "spike" if dom_z >= 0.75 else "drop" if dom_z <= -0.75 else "stable"
+        else:
+            dom, direction = "none", "stable"
+
     d = drivers.get(dom, {})
 
     # 1. Heavy Rainfall / Flood Surge driven by live precipitation spike
@@ -121,14 +133,14 @@ def build_dynamic_threat_report(county: str, risk_level: str = "Low", explanatio
             f"({int(d.get('current', 0))} cases vs. {int(d.get('baseline_avg', 0))} normal)."
         )
 
-    # 3. Solar / Signal Disturbance driven by live Kp spike
-    elif dom == "max_kp" and direction == "spike":
+    # 3. Solar / Signal Disturbance (only when NOAA G1 storm Kp >= 5.0 is reached)
+    elif dom == "max_kp" and direction == "spike" and kp_current >= 5.0:
         blueprint_key = "Space Weather & Telemetry"
         category = "space"
         short_threat = "Solar Activity & Signal Disruption"
         full_calamity = "Solar Storm & Communication Signal Interference"
         main_causes = (
-            f"Solar storm activity reached level {d.get('current', 0)} "
+            f"Solar storm activity reached G1+ level Kp {d.get('current', 0)} "
             f"(30-day average: {d.get('baseline_avg', 0)}), which may briefly disrupt radio and satellite links."
         )
 
@@ -152,7 +164,7 @@ def build_dynamic_threat_report(county: str, risk_level: str = "Low", explanatio
             f"({d.get('current', 0)} vs. {d.get('baseline_avg', 0)}), drying out topsoil faster than normal."
         )
 
-    # 5. Stable / Normal Seasonal Conditions
+    # 5. Stable / Normal Seasonal Conditions (or compound elevation without single-variable spike)
     else:
         rain_info = drivers.get("rain", {})
         temp_info = drivers.get("temp_max", {})
@@ -175,14 +187,14 @@ def build_dynamic_threat_report(county: str, risk_level: str = "Low", explanatio
 
         if drivers:
             main_causes = (
-                f"Weather and health levels are normal for this time of year "
+                f"Monitored readings are tracking current seasonal patterns "
                 f"(Rainfall: {rain_info.get('current', 0)} mm vs. {rain_info.get('baseline_avg', 0)} mm avg; "
                 f"Max Temp: {temp_info.get('current', 0)}°C; Health cases: {int(cases_info.get('current', 0))})."
             )
         else:
             main_causes = (
-                f"Recent weather and community health readings remain within normal seasonal ranges "
-                f"with no sudden spikes detected."
+                "Recent weather and community health readings remain within normal seasonal ranges "
+                "with no sudden spikes detected."
             )
 
     base_blueprint = HAZARD_BLUEPRINTS[blueprint_key]
@@ -202,7 +214,7 @@ def build_dynamic_threat_report(county: str, risk_level: str = "Low", explanatio
         "cascading_effects": list(base_blueprint["cascading_effects"]),
         "proactive_solutions": localized_solutions,
     }
-
+    
 def threat_category_for(county: str, risk_level: str = "Low", explanation: dict = None) -> tuple:
     """
     Returns (threat_category, primary_threat) from live anomaly drivers.
